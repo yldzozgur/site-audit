@@ -117,17 +117,22 @@ function ayarlariOku(nerede) {
     for (const alan of ['kullanici', 'sifre']) {
       const deger = ayarlar.giris[alan];
 
-      if (typeof deger !== 'string' || !deger.includes('$')) {
+      if (typeof deger !== 'string') {
         continue;
       }
 
       const bulunan = /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(deger);
 
-      // Anything else holding ${ is a mistake in the file, not a password. A
-      // typed name sent to the site as it stands would be a password in the
-      // site's own records of who failed to sign in.
       if (!bulunan) {
-        throw new Error(`"${alan}" içinde $ geçiyor. Ortam değişkeni isteniyorsa ${'${ADI}'} biçiminde yazılmalı.`);
+        // A password may hold a dollar and most do not mean anything by it.
+        // What is refused is the shape somebody meant as a variable and got
+        // slightly wrong, because sent as it stands it becomes a password in
+        // the site's own record of who failed to sign in.
+        if (/^\$[A-Za-z_][A-Za-z0-9_]*$/.test(deger) || /\$\{/.test(deger)) {
+          throw new Error(`"${alan}" bir ortam değişkeni gibi yazılmış ama biçim yanlış. Doğrusu: ${'${ADI}'}`);
+        }
+
+        continue;
       }
 
       if (!process.env[bulunan[1]]) {

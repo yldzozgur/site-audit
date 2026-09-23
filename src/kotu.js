@@ -39,7 +39,7 @@ function disaridanAdres(ayarlar) {
   try {
     const okunan = new URL(ayarlar.adres);
 
-    if (['localhost', '127.0.0.1', '0.0.0.0', '::1'].includes(okunan.hostname.toLowerCase())) {
+    if (['localhost', '127.0.0.1', '0.0.0.0', '[::1]'].includes(okunan.hostname.toLowerCase())) {
       okunan.hostname = 'host.docker.internal';
     }
 

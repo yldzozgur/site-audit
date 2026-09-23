@@ -40,6 +40,19 @@ const AGIRLIK = {
   not: [9, 'Not'],
 };
 
+/**
+ * Findings whose words carry a measurement rather than a fact.
+ *
+ * A score of 63 is 64 the next time, a screen 2.3 per cent different is 2.4,
+ * and neither is a different finding. For these the words are left out of what
+ * makes a finding itself; what it is about is in the type, the screen and the
+ * field.
+ */
+const OLCUM = new Set(['puan', 'puan-dusuk', 'goruntu-degisti']);
+
+/** Findings that say something happened rather than that something is wrong. */
+const SOYLEM = new Set(['not']);
+
 /** What a finding is, for the purpose of saying it is the same one as last time. */
 function kimlik(bulgu) {
   // A score drifts by a point between two runs of the same unchanged screen.
@@ -49,7 +62,7 @@ function kimlik(bulgu) {
   // a row is added to a table. Those two numbers are dropped, and no others:
   // blanking every digit would make three bad values typed into one box read
   // as one finding, and two of the three would disappear from both runs.
-  const yazi = bulgu.tur === 'puan' ? '' : String(bulgu.ne)
+  const yazi = OLCUM.has(bulgu.tur) ? '' : String(bulgu.ne)
     .replace(/\(\d+ yerde\)/, '(N yerde)')
     .replace(/\(\d+ kez\)/, '(N kez)');
 
@@ -107,13 +120,37 @@ function farkiSoyle(onceki, simdiki, bakildi) {
   }
 
   const ortak = new Set(onceki.bakildi.filter((yer) => bakildi.includes(yer)));
-  const bakilir = (bulgu) => ortak.has(`${nereden(bulgu)}|${bulgu.tur === 'kotu-agir' || bulgu.tur === 'kotu-hafif' || nereden(bulgu) === 'bilinen' ? 'site' : bulgu.ekran}`);
+  const bakilir = (bulgu) => {
+    // A note is the run telling you what it did, not the site telling you
+    // something is wrong. "The first picture was taken" is not a finding that
+    // can close, and counting it as one puts a number on the line that says
+    // what was fixed.
+    if (SOYLEM.has(bulgu.tur)) {
+      return false;
+    }
+
+    const bolum = nereden(bulgu);
+    const nerede = ['kotu', 'bilinen'].includes(bolum) ? 'site' : bulgu.ekran;
+
+    return ortak.has(`${bolum}|${nerede}`);
+  };
 
   const eski = new Map(onceki.bulgular.filter(bakilir).map((b) => [kimlik(b), b]));
   const yeniler = new Map(simdiki.filter(bakilir).map((b) => [kimlik(b), b]));
 
-  const bakilmayan = [...new Set([...onceki.bakildi, ...bakildi].filter((yer) => !ortak.has(yer))
-    .map((yer) => yer.split('|')[0]))];
+  const kacar = new Map();
+
+  for (const yer of [...new Set([...onceki.bakildi, ...bakildi])]) {
+    if (ortak.has(yer)) {
+      continue;
+    }
+
+    const ad = yer.split('|')[0];
+
+    kacar.set(ad, (kacar.get(ad) || 0) + 1);
+  }
+
+  const bakilmayan = [...kacar.entries()].map(([ad, kac]) => (kac > 1 ? `${ad} (${kac} ekran)` : ad));
 
   return {
     dosya: onceki.dosya,

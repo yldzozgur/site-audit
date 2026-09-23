@@ -97,7 +97,7 @@ async function hizOlcumu(adres, ayarlar) {
   // login page was not measured, and its score belongs to that page.
   const varilan = sonuc.lhr.finalDisplayedUrl || sonuc.lhr.finalUrl || '';
 
-  if (varilan && ayrilmis(varilan) !== ayrilmis(adres)) {
+  if (varilan && !ayniEkran(adres, varilan)) {
     return [{
       ekran: adres,
       tur: 'eksik',
@@ -117,6 +117,35 @@ async function hizOlcumu(adres, ayarlar) {
   }
 
   return bulgular;
+}
+
+/**
+ * Whether the browser ended up on the screen it was sent to.
+ *
+ * Not the same address: a screen that saves something and comes back adds a
+ * word of its own to the end, and that is the same screen. What matters is
+ * that the path is the same and that nothing asked for was dropped or
+ * changed on the way, which is what a redirect to a login page does.
+ */
+function ayniEkran(istenen, varilan) {
+  try {
+    const a = new URL(istenen);
+    const b = new URL(varilan);
+
+    if (`${a.origin}${a.pathname.replace(/\/+$/, '')}` !== `${b.origin}${b.pathname.replace(/\/+$/, '')}`) {
+      return false;
+    }
+
+    for (const [ad, deger] of a.searchParams) {
+      if (b.searchParams.get(ad) !== deger) {
+        return false;
+      }
+    }
+
+    return true;
+  } catch {
+    return ayrilmis(istenen) === ayrilmis(varilan);
+  }
 }
 
 /**
