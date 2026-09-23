@@ -17,6 +17,38 @@ const { execFileSync, spawnSync } = require('child_process');
 
 const IMAGE = 'ghcr.io/zaproxy/zaproxy:stable';
 
+/**
+ * The address to hand a scanner running in a container.
+ *
+ * A project that says how it is reached from outside is taken at its word. One
+ * that does not is assumed to be on this machine, and the container is given
+ * the host's own name, which is not the same as localhost once you are inside
+ * a container. That second case only half works: the pages of a site served on
+ * localhost carry localhost in their own links, and the scanner following them
+ * ends up knocking on its own door. Projects behind a tunnel should say so.
+ */
+function outsideAddress(settings) {
+  if (settings.publicAddress) {
+    return settings.publicAddress;
+  }
+
+  // Only the host name is swapped, and only when it is this machine. A blind
+  // text replacement also changes a path that happens to say localhost, turns
+  // 127.0.0.11 into something that is not an address at all, and misses
+  // LOCALHOST written in capitals.
+  try {
+    const parsed = new URL(settings.address);
+
+    if (['localhost', '127.0.0.1', '0.0.0.0', '[::1]'].includes(parsed.hostname.toLowerCase())) {
+      parsed.hostname = 'host.docker.internal';
+    }
+
+    return parsed.toString();
+  } catch {
+    return settings.address;
+  }
+}
+
 /** Whether Docker is here and willing. */
 function hasDocker() {
   try {
@@ -40,7 +72,7 @@ function securityCheck(settings) {
     return [{ screen: settings.address, type: 'unavailable', detail: 'Docker is not running, the security scan was skipped.' }];
   }
 
-  const address = settings.address.replace('localhost', 'host.docker.internal').replace('127.0.0.1', 'host.docker.internal');
+  const address = outsideAddress(settings);
 
   const child = spawnSync('docker', [
     'run', '--rm',
@@ -84,4 +116,4 @@ function securityCheck(settings) {
   return findings;
 }
 
-module.exports = { securityCheck, hasDocker };
+module.exports = { securityCheck, hasDocker, outsideAddress };

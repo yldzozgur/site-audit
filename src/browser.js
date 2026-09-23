@@ -8,13 +8,33 @@
 
 'use strict';
 
+const fs = require('fs');
+const net = require('net');
+const os = require('os');
+const path = require('path');
 const { chromium } = require('playwright');
 
 /** Opens the browser and signs in if the project said how. */
 async function openBrowser(settings) {
-  const browser = await chromium.launch({ headless: settings.headed !== true });
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
-  const page = await context.newPage();
+  // Lighthouse measures through the debugging port of a browser somebody else
+  // opened. Opening it here means the measurement happens in the same signed
+  // in window as everything else, rather than against a login page.
+  const port = await freePort();
+
+  settings.cdpPort = port;
+
+  // A window of its own rather than a fresh context inside a shared browser:
+  // Lighthouse arrives later through the debugging port and opens its page in
+  // the browser's default context. A context created with newContext() is not
+  // that one, so the signed in cookies would not be there and every screen
+  // would be measured as the login page it gets redirected to.
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'site-audit-'));
+  const context = await chromium.launchPersistentContext(folder, {
+    headless: settings.headed !== true,
+    viewport: { width: 1440, height: 1000 },
+    args: [`--remote-debugging-port=${port}`],
+  });
+  const page = context.pages()[0] || await context.newPage();
 
   page.setDefaultTimeout(45000);
   page.setDefaultNavigationTimeout(45000);
@@ -35,11 +55,24 @@ async function openBrowser(settings) {
     if (line.type() === 'error') events.push({ type: 'console', detail: line.text().slice(0, 160) });
   });
 
-  if (settings.login) {
-    await signIn(page, settings);
+  const close = async () => {
+    await context.close().catch(() => {});
+    fs.rmSync(folder, { recursive: true, force: true });
+  };
+
+  // A wrong password or a moved login box is the ordinary way this fails, and
+  // it used to leave the browser's profile folder behind every time.
+  try {
+    if (settings.login) {
+      await signIn(page, settings);
+    }
+  } catch (error) {
+    await close();
+
+    throw error;
   }
 
-  return { browser, context, page, events };
+  return { context, page, events, close };
 }
 
 /** Signs in the way the project described, and says so if it did not work. */
@@ -83,6 +116,20 @@ async function goTo(page, address) {
   }
 
   return false;
+}
+
+/** A port nothing else is listening on. */
+function freePort() {
+  return new Promise((finish, error) => {
+    const server = net.createServer();
+
+    server.on('error', error);
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+
+      server.close(() => finish(port));
+    });
+  });
 }
 
 /** Everything the page complained about since it was last asked. */
