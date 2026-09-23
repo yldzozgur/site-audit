@@ -1,0 +1,101 @@
+/**
+ * How the screen behaves on the day the office is in a hurry.
+ *
+ * Lighthouse opens the screen the way a browser does and measures what the
+ * person waiting actually feels: when the first thing appears, when the page
+ * stops moving under the cursor, how much of the wait is the site's own doing.
+ * It scores four things, and a score is only useful as a number to beat next
+ * month, so the score goes in the report whether it is good or bad.
+ *
+ * It runs in the browser this run already opened, through the debugging port,
+ * so the screens behind the login are measured as the office sees them and not
+ * as a login page.
+ */
+
+'use strict';
+
+/**
+ * Categories worth reporting, and the score below which somebody should look.
+ *
+ * Accessibility is not among them although Lighthouse offers it: two tools in
+ * this run already read the screen for that, with more rules, and a report
+ * that says 100 out of 100 beside nine failures of its own is a report nobody
+ * trusts. Search engine score is asked for only when the screens are public,
+ * because a panel behind a login is not meant to be found.
+ */
+const BOLUMLER = [
+  ['performance', 'Hız', 0.7],
+  ['best-practices', 'İyi alışkanlıklar', 0.9],
+];
+
+const HERKESE_ACIK = ['seo', 'Arama motoru', 0.8];
+
+/** Measures one screen and says what came out. */
+async function hizOlcumu(adres, ayarlar) {
+  const bakilacak = ayarlar.giris ? BOLUMLER : [...BOLUMLER, HERKESE_ACIK];
+
+  if (!ayarlar.cdpPort) {
+    return [{ ekran: adres, tur: 'eksik', ne: 'Tarayıcı ölçüm portu açılmadı, hız bölümü atlandı.' }];
+  }
+
+  let sonuc = null;
+
+  try {
+    const { default: lighthouse } = await import('lighthouse');
+
+    sonuc = await lighthouse(adres, {
+      port: ayarlar.cdpPort,
+      output: 'json',
+      logLevel: 'silent',
+      disableStorageReset: true,
+      onlyCategories: bakilacak.map(([ad]) => ad),
+    });
+  } catch (hata) {
+    return [{ ekran: adres, tur: 'eksik', ne: `Lighthouse çalışmadı: ${String(hata.message).slice(0, 110)}` }];
+  }
+
+  if (!sonuc || !sonuc.lhr || !sonuc.lhr.categories) {
+    return [{ ekran: adres, tur: 'eksik', ne: 'Lighthouse okunabilir bir sonuç vermedi.' }];
+  }
+
+  const bulgular = [];
+
+  for (const [ad, baslik, esik] of bakilacak) {
+    const bolum = sonuc.lhr.categories[ad];
+
+    if (!bolum || bolum.score === null) {
+      continue;
+    }
+
+    const puan = Math.round(bolum.score * 100);
+
+    if (bolum.score >= esik) {
+      bulgular.push({ ekran: adres, tur: 'puan', ne: `${baslik}: ${puan}/100`, alan: ad });
+
+      continue;
+    }
+
+    bulgular.push({
+      ekran: adres,
+      tur: 'puan-dusuk',
+      ne: `${baslik} puanı ${puan}/100, beklenen en az ${Math.round(esik * 100)}.`,
+      alan: ad,
+    });
+  }
+
+  // One number the office understands: how long until the screen stops moving.
+  const bekleme = sonuc.lhr.audits && sonuc.lhr.audits.interactive;
+
+  if (bekleme && typeof bekleme.numericValue === 'number' && bekleme.numericValue > 5000) {
+    bulgular.push({
+      ekran: adres,
+      tur: 'puan-dusuk',
+      ne: `Ekran kullanılabilir hale gelmesi ${(bekleme.numericValue / 1000).toFixed(1)} saniye sürüyor.`,
+      alan: 'interactive',
+    });
+  }
+
+  return bulgular;
+}
+
+module.exports = { hizOlcumu };

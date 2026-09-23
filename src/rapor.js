@@ -15,26 +15,83 @@ const path = require('path');
 /** What each kind of finding means, and how heavy it is. */
 const AGIRLIK = {
   'kotu-agir': [1, 'Güvenlik: ağır'],
+  'bilinen-agir': [1, 'Bilinen açık: ağır'],
   'maymun-betik': [2, 'Rastgele tıklamada betik hatası'],
   'maymun-istek': [2, 'Rastgele tıklamada sunucu hatası'],
   betik: [2, 'Ekranda betik hatası'],
   istek: [2, 'Sunucu hatası'],
   konsol: [3, 'Tarayıcı konsolunda hata'],
   'kotu-hafif': [3, 'Güvenlik: hafif'],
+  'bilinen-hafif': [3, 'Bilinen açık: hafif'],
   'erisim-critical': [3, 'Erişim: ağır'],
   'erisim-serious': [4, 'Erişim: ciddi'],
   'adsiz-kutu': [4, 'Adı olmayan kutu'],
+  'goruntu-degisti': [4, 'Ekran geçen koşudan farklı'],
   'uyari-yok': [5, 'Kötü değere uyarı yok'],
+  'puan-dusuk': [5, 'Puan beklenenin altında'],
+  'erisim-ikinci': [6, 'Erişim: ikinci görüş (pa11y)'],
   'erisim-moderate': [6, 'Erişim: orta'],
   'erisim-minor': [7, 'Erişim: küçük'],
   kutu: [7, 'Tarayıcı kutusu'],
+  puan: [8, 'Puanlar'],
+  'erisim-calismadi': [8, 'Çalıştırılamayan bölüm'],
   acilmadi: [2, 'Ekran açılmadı'],
   eksik: [8, 'Çalıştırılamayan bölüm'],
   not: [9, 'Not'],
 };
 
+/** What a finding is, for the purpose of saying it is the same one as last time. */
+function kimlik(bulgu) {
+  // A score drifts by a point between two runs of the same unchanged screen.
+  // Counting that as one finding closed and one opened would make the
+  // comparison useless, so a score is known by what it measures, not its value.
+  const yazi = bulgu.tur === 'puan' ? '' : bulgu.ne;
+
+  return [bulgu.tur, bulgu.ekran, bulgu.alan || '', bulgu.kural || '', yazi].join('|');
+}
+
+/** The findings of the newest report already in the folder, or nothing. */
+function oncekiRapor(ayarlar) {
+  const klasor = path.resolve(ayarlar.kok, ayarlar.rapor);
+
+  if (!fs.existsSync(klasor)) {
+    return null;
+  }
+
+  const dosyalar = fs.readdirSync(klasor).filter((d) => d.endsWith('.json')).sort();
+
+  if (dosyalar.length === 0) {
+    return null;
+  }
+
+  try {
+    const okunan = JSON.parse(fs.readFileSync(path.join(klasor, dosyalar[dosyalar.length - 1]), 'utf8'));
+
+    return { dosya: dosyalar[dosyalar.length - 1], bulgular: okunan.bulgular || [] };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What closed and what is new since the run before.
+ *
+ * On the second round of fixing, the number of findings tells nobody anything:
+ * twelve closed and two opened also reads as ten fewer. Both lists are said.
+ */
+function farkiSoyle(onceki, simdiki) {
+  const eski = new Map(onceki.bulgular.map((b) => [kimlik(b), b]));
+  const yeniler = new Map(simdiki.map((b) => [kimlik(b), b]));
+
+  return {
+    dosya: onceki.dosya,
+    kapanan: [...eski.entries()].filter(([k]) => !yeniler.has(k)).map(([, b]) => b),
+    yeni: [...yeniler.entries()].filter(([k]) => !eski.has(k)).map(([, b]) => b),
+  };
+}
+
 /** Writes the report next to the project and says where it went. */
-function raporYaz(bulgular, ayarlar, gecenSaniye) {
+function raporYaz(bulgular, ayarlar, gecenSaniye, fark = null) {
   const klasor = path.resolve(ayarlar.kok, ayarlar.rapor);
 
   fs.mkdirSync(klasor, { recursive: true });
@@ -44,12 +101,12 @@ function raporYaz(bulgular, ayarlar, gecenSaniye) {
   const jsonYol = path.join(klasor, `denetim-${damga}.json`);
 
   fs.writeFileSync(jsonYol, JSON.stringify({ adres: ayarlar.adres, bulgular }, null, 1));
-  fs.writeFileSync(mdYol, metin(bulgular, ayarlar, gecenSaniye));
+  fs.writeFileSync(mdYol, metin(bulgular, ayarlar, gecenSaniye, fark));
 
   return { mdYol, jsonYol };
 }
 
-function metin(bulgular, ayarlar, gecenSaniye) {
+function metin(bulgular, ayarlar, gecenSaniye, fark) {
   const satirlar = [];
 
   satirlar.push(`# Denetim raporu`);
@@ -58,7 +115,29 @@ function metin(bulgular, ayarlar, gecenSaniye) {
   satirlar.push(`Tarih: ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`);
   satirlar.push(`Süre: ${Math.round(gecenSaniye)} saniye`);
   satirlar.push(`Bulgu: ${bulgular.length}`);
+  satirlar.push(`Bölüm: ${(ayarlar.bolumler || []).join(', ')}`);
   satirlar.push('');
+
+  if (fark) {
+    satirlar.push(`## Geçen koşuya göre (${fark.dosya})`);
+    satirlar.push('');
+    satirlar.push(`Kapanan: ${fark.kapanan.length}, yeni: ${fark.yeni.length}.`);
+    satirlar.push('');
+
+    if (fark.yeni.length > 0) {
+      satirlar.push('Yeni olanlar:');
+
+      for (const bulgu of fark.yeni.slice(0, 25)) {
+        satirlar.push(`- ${kisaEkran(bulgu.ekran, ayarlar.adres)}: ${bulgu.ne}`);
+      }
+
+      if (fark.yeni.length > 25) {
+        satirlar.push(`- ...ve ${fark.yeni.length - 25} tane daha.`);
+      }
+
+      satirlar.push('');
+    }
+  }
 
   const gruplar = new Map();
 
@@ -147,4 +226,4 @@ function kisaEkran(adres, kok) {
   }
 }
 
-module.exports = { raporYaz };
+module.exports = { raporYaz, oncekiRapor, farkiSoyle };

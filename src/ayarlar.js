@@ -25,13 +25,42 @@ const VARSAYILAN = {
   dokunma: [],
   // Words on buttons this run must not press, whatever the screen calls them.
   basma: ['delete', 'remove', 'sil', 'kaldır', 'logout', 'log out', 'çıkış'],
-  // Which parts to run.
-  bolumler: ['aptal', 'maymun', 'erisim', 'kotu'],
+  // Which parts to run. The order they are written here is not the order they
+  // run in; that is fixed, in SIRA below.
+  bolumler: ['erisim', 'erisim2', 'hiz', 'goruntu', 'aptal', 'kotu', 'bilinen'],
   // How long a monkey run lasts on one screen, in milliseconds.
   maymunSuresi: 8000,
+  // Measuring speed costs about fifteen seconds a screen, so only the first
+  // few are measured unless the project says otherwise.
+  hizEnCok: 3,
+  // How many minutes the security scans may take.
+  kotuSuresi: 5,
+  bilinenSuresi: 8,
+  // Where last run's pictures are kept.
+  goruntuKlasoru: 'denetim-goruntu',
   // Where the report is written.
   rapor: 'denetim-raporu',
 };
+
+/**
+ * The order the parts run in, and what each one is allowed to touch.
+ *
+ * It goes from the parts that only look, through the ones that type without
+ * sending, to the one that presses things. The reason is not tidiness: the
+ * monkey changes what the site holds, so everything that reads the site as the
+ * office left it has to have finished before it starts. The two security scans
+ * come last because they take minutes rather than seconds.
+ */
+const SIRA = [
+  { ad: 'erisim', nasil: 'ekran', anlat: 'Erişilebilirlik (axe-core)' },
+  { ad: 'erisim2', nasil: 'ekran', anlat: 'Erişilebilirlik, ikinci görüş (pa11y)' },
+  { ad: 'hiz', nasil: 'ekran', anlat: 'Hız ve puanlar (Lighthouse)' },
+  { ad: 'goruntu', nasil: 'ekran', anlat: 'Geçen koşuyla görüntü farkı' },
+  { ad: 'aptal', nasil: 'ekran', anlat: 'Aptal ve kötü niyetli girdiler' },
+  { ad: 'maymun', nasil: 'ekran', anlat: 'Rastgele tıklama (gremlins.js), VERİYE DOKUNUR' },
+  { ad: 'kotu', nasil: 'site', anlat: 'Güvenlik taraması (OWASP ZAP)' },
+  { ad: 'bilinen', nasil: 'site', anlat: 'Bilinen açıklar (Nuclei)' },
+];
 
 /**
  * Reads the file, fills in what it does not say, and refuses what cannot work.
@@ -90,4 +119,4 @@ function ayarlariOku(nerede) {
   return ayarlar;
 }
 
-module.exports = { ayarlariOku, VARSAYILAN };
+module.exports = { ayarlariOku, VARSAYILAN, SIRA };

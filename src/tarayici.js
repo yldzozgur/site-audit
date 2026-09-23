@@ -8,11 +8,22 @@
 
 'use strict';
 
+const net = require('net');
 const { chromium } = require('playwright');
 
 /** Opens the browser and signs in if the project said how. */
 async function tarayiciAc(ayarlar) {
-  const browser = await chromium.launch({ headless: ayarlar.pencere !== true });
+  // Lighthouse measures through the debugging port of a browser somebody else
+  // opened. Opening it here means the measurement happens in the same signed
+  // in window as everything else, rather than against a login page.
+  const port = await bosPort();
+
+  ayarlar.cdpPort = port;
+
+  const browser = await chromium.launch({
+    headless: ayarlar.pencere !== true,
+    args: [`--remote-debugging-port=${port}`],
+  });
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const page = await context.newPage();
 
@@ -83,6 +94,20 @@ async function git(page, adres) {
   }
 
   return false;
+}
+
+/** A port nothing else is listening on. */
+function bosPort() {
+  return new Promise((bitir, hata) => {
+    const sunucu = net.createServer();
+
+    sunucu.on('error', hata);
+    sunucu.listen(0, '127.0.0.1', () => {
+      const { port } = sunucu.address();
+
+      sunucu.close(() => bitir(port));
+    });
+  });
 }
 
 /** Everything the page complained about since it was last asked. */

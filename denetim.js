@@ -8,33 +8,40 @@
  *   denetim ornek > denetim.json     write a config to start from
  *   denetim                          run every part against denetim.json here
  *   denetim aptal erisim             run only the parts named
+ *   denetim maymun                   the part that touches data, asked for by name
  *   denetim --pencere                run with the browser window showing
+ *   denetim --karsilastir            say what closed and what is new since last run
+ *   denetim kaydet <adres>           record your own clicks as a Playwright test
  *
  * Nothing here is clever. Its whole value is that it is the same walk every
- * time, on every screen, and that it says out loud where the screen said
- * nothing.
+ * time, on every screen, in the same order, and that it says out loud where
+ * the screen said nothing.
  */
 
 'use strict';
 
-const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
 
-const { ayarlariOku, VARSAYILAN } = require('./src/ayarlar');
+const { ayarlariOku, VARSAYILAN, SIRA } = require('./src/ayarlar');
 const { tarayiciAc } = require('./src/tarayici');
 const { ekranlariBul } = require('./src/gezinti');
 const { aptalDenemesi } = require('./src/aptal');
 const { maymunSal } = require('./src/maymun');
 const { erisimDenemesi } = require('./src/erisim');
+const { ikinciGorus } = require('./src/erisim-ikinci');
+const { hizOlcumu } = require('./src/hiz');
+const { goruntuKarsilastir } = require('./src/goruntu');
 const { kotuDenemesi } = require('./src/kotu');
-const { raporYaz } = require('./src/rapor');
+const { bilinenAciklar } = require('./src/bilinen');
+const { raporYaz, oncekiRapor, farkiSoyle } = require('./src/rapor');
 
 const ORNEK = {
   adres: 'http://localhost:8080/panel',
   giris: {
     adres: 'http://localhost:8080/giris',
     kullanici: 'yonetici',
-    sifre: 'SIFRE',
+    sifre: '${DENETIM_SIFRE}',
     kullaniciKutusu: '#user_login',
     sifreKutusu: '#user_pass',
     dugme: '#wp-submit',
@@ -42,9 +49,20 @@ const ORNEK = {
   },
   ekranlar: ['/panel/ogrenciler', '/panel/ogrenci-ekle'],
   dokunma: ['logout', 'action=delete'],
-  bolumler: ['aptal', 'maymun', 'erisim', 'kotu'],
+  bolumler: VARSAYILAN.bolumler,
+  hizEnCok: 3,
   maymunSuresi: 8000,
   rapor: 'denetim-raporu',
+};
+
+/** What each part is, when the run reaches it. */
+const ISLER = {
+  erisim: (t, ekran, ayarlar) => erisimDenemesi(t.page, ekran, ayarlar),
+  erisim2: (t, ekran, ayarlar) => ikinciGorus(t.page, ekran, ayarlar),
+  hiz: (t, ekran, ayarlar) => hizOlcumu(ekran, ayarlar),
+  goruntu: (t, ekran, ayarlar) => goruntuKarsilastir(t.page, ekran, ayarlar),
+  aptal: (t, ekran, ayarlar) => aptalDenemesi(t.page, ekran, ayarlar),
+  maymun: (t, ekran, ayarlar) => maymunSal(t.page, ekran, ayarlar),
 };
 
 async function calis() {
@@ -62,6 +80,10 @@ async function calis() {
     return 0;
   }
 
+  if (argumanlar[0] === 'kaydet') {
+    return kaydet(argumanlar[1]);
+  }
+
   let ayarlar;
 
   try {
@@ -72,7 +94,7 @@ async function calis() {
     return 1;
   }
 
-  const istenen = argumanlar.filter((a) => VARSAYILAN.bolumler.includes(a));
+  const istenen = argumanlar.filter((a) => SIRA.some((b) => b.ad === a));
 
   if (istenen.length > 0) {
     ayarlar.bolumler = istenen;
@@ -81,36 +103,72 @@ async function calis() {
   ayarlar.pencere = argumanlar.includes('--pencere');
   ayarlar.olaylar = [];
 
+  const karsilastir = argumanlar.includes('--karsilastir');
+  const onceki = karsilastir ? oncekiRapor(ayarlar) : null;
+
+  // Whatever order the project wrote its parts in, they run in ours: the ones
+  // that only look before the one that presses things.
+  const koslar = SIRA.filter((bolum) => ayarlar.bolumler.includes(bolum.ad));
+
+  if (koslar.length === 0) {
+    console.error('Çalıştırılacak bölüm yok. Bölümler: ' + SIRA.map((b) => b.ad).join(', '));
+
+    return 1;
+  }
+
   const basladi = Date.now();
   const bulgular = [];
 
   console.log(`Denetim başlıyor: ${ayarlar.adres}`);
+  console.log(`Sıra: ${koslar.map((b) => b.ad).join(' > ')}`);
+
+  if (koslar.some((b) => b.ad === 'maymun')) {
+    console.log('Dikkat: maymun bölümü form gönderir, veriye dokunur. Yedek alınmış olmalı.');
+  }
 
   let tarayici = null;
+  const acilmayan = new Set();
 
   try {
-    tarayici = await tarayiciAc(ayarlar);
-    ayarlar.olaylar = tarayici.olaylar;
+    if (koslar.some((b) => b.nasil === 'ekran')) {
+      tarayici = await tarayiciAc(ayarlar);
+      ayarlar.olaylar = tarayici.olaylar;
 
-    const ekranlar = await ekranlariBul(tarayici.page, ayarlar);
+      const ekranlar = await ekranlariBul(tarayici.page, ayarlar);
 
-    console.log(`${ekranlar.length} ekran gezilecek.`);
+      console.log(`${ekranlar.length} ekran gezilecek.`);
 
-    for (const [sira, ekran] of ekranlar.entries()) {
-      const kisa = ekran.replace(/^https?:\/\/[^/]+/, '') || '/';
+      for (const bolum of koslar.filter((b) => b.nasil === 'ekran')) {
+        console.log('');
+        console.log(`== ${bolum.anlat}`);
 
-      console.log(`(${sira + 1}/${ekranlar.length}) ${kisa}`);
+        const buBolum = [];
+        // Speed is the slow one, so it stops after the first few screens.
+        const liste = bolum.ad === 'hiz' ? ekranlar.slice(0, ayarlar.hizEnCok) : ekranlar;
 
-      if (ayarlar.bolumler.includes('aptal')) {
-        bulgular.push(...await aptalDenemesi(tarayici.page, ekran, ayarlar));
-      }
+        for (const [sira, ekran] of liste.entries()) {
+          if (acilmayan.has(ekran)) {
+            continue;
+          }
 
-      if (ayarlar.bolumler.includes('erisim')) {
-        bulgular.push(...await erisimDenemesi(tarayici.page, ekran));
-      }
+          const kisa = ekran.replace(/^https?:\/\/[^/]+/, '') || '/';
 
-      if (ayarlar.bolumler.includes('maymun')) {
-        bulgular.push(...await maymunSal(tarayici.page, ekran, ayarlar));
+          process.stdout.write(`   (${sira + 1}/${liste.length}) ${kisa}\n`);
+
+          const cikan = await ISLER[bolum.ad](tarayici, ekran, ayarlar);
+
+          // A screen that will not open makes every later finding about it a
+          // guess, so it is dropped from the rest of the run and said out loud.
+          if (cikan.some((b) => b.tur === 'acilmadi')) {
+            acilmayan.add(ekran);
+            console.log(`   ! ${kisa} açılmadı, kalan bölümlerde atlanacak.`);
+          }
+
+          buBolum.push(...cikan);
+        }
+
+        console.log(`   ${buBolum.length} bulgu.`);
+        bulgular.push(...buBolum);
       }
     }
   } catch (hata) {
@@ -122,17 +180,48 @@ async function calis() {
     }
   }
 
-  if (ayarlar.bolumler.includes('kotu')) {
-    console.log('Güvenlik taraması (OWASP ZAP) çalışıyor, birkaç dakika sürebilir.');
-    bulgular.push(...kotuDenemesi(ayarlar));
+  for (const bolum of koslar.filter((b) => b.nasil === 'site')) {
+    console.log('');
+    console.log(`== ${bolum.anlat} (dakikalar sürebilir)`);
+
+    const cikan = bolum.ad === 'kotu' ? kotuDenemesi(ayarlar) : bilinenAciklar(ayarlar);
+
+    console.log(`   ${cikan.length} bulgu.`);
+    bulgular.push(...cikan);
   }
 
-  const { mdYol } = raporYaz(bulgular, ayarlar, (Date.now() - basladi) / 1000);
+  const fark = onceki ? farkiSoyle(onceki, bulgular) : null;
+  const { mdYol } = raporYaz(bulgular, ayarlar, (Date.now() - basladi) / 1000, fark);
 
   console.log('');
+
+  if (fark) {
+    console.log(`Geçen koşuya göre: ${fark.kapanan.length} kapandı, ${fark.yeni.length} yeni.`);
+  }
+
+  if (acilmayan.size > 0) {
+    console.log(`Açılmayan ekran: ${acilmayan.size}. Önce bunlar düzeltilmeli.`);
+  }
+
   console.log(`${bulgular.length} bulgu. Rapor: ${path.relative(process.cwd(), mdYol)}`);
 
   return 0;
+}
+
+/** Hands the keyboard over: your own clicks, written out as a test. */
+function kaydet(adres) {
+  if (!adres) {
+    console.error('Adres gerekli: denetim kaydet https://site/ekran');
+
+    return 1;
+  }
+
+  const calisan = spawnSync('npx', ['playwright', 'codegen', adres], {
+    stdio: 'inherit',
+    cwd: __dirname,
+  });
+
+  return calisan.status === 0 ? 0 : 1;
 }
 
 function yardim() {
@@ -140,15 +229,16 @@ function yardim() {
     'denetim: bir siteyi baştan sona, aptal ve kötü niyetli kullanıcı gibi dener.',
     '',
     '  denetim ornek > denetim.json   örnek ayar dosyası yazar',
-    '  denetim                        bütün bölümleri çalıştırır',
+    '  denetim                        bütün bölümleri sırasıyla çalıştırır',
     '  denetim aptal erisim           yalnız yazılan bölümleri çalıştırır',
+    '  denetim --karsilastir          geçen koşuya göre ne kapandı, ne yeni',
     '  denetim --pencere              tarayıcıyı görünür açar',
+    '  denetim kaydet <adres>         kendi tıklamalarını test olarak kaydeder',
     '',
-    'Bölümler:',
-    '  aptal   her kutuya saçma ve kötü niyetli değerler yazar, uyarı çıkıyor mu bakar',
-    '  maymun  rastgele tıklar ve yazar (gremlins.js), betik ve sunucu hatası arar',
-    '  erisim  erişilebilirlik ve kullanılabilirlik kurallarını uygular (axe-core)',
-    '  kotu    OWASP ZAP ile güvenlik taraması yapar (Docker gerekir)',
+    'Bölümler, çalışma sırasıyla:',
+    ...SIRA.map((b) => `  ${b.ad.padEnd(8)} ${b.anlat}`),
+    '',
+    'maymun veriye dokunduğu için kendiliğinden çalışmaz, adıyla istenmelidir.',
   ].join('\n');
 }
 
