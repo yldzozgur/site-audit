@@ -1,0 +1,16 @@
+{
+  "name": "site-audit",
+  "version": "1.0.0",
+  "description": "One command that walks a site like a careless user, a malicious one, and a screen reader, and says what it found.",
+  "bin": {
+    "site-audit": "./site-audit.js"
+  },
+  "type": "commonjs",
+  "license": "MIT",
+  "dependencies": {
+    "@axe-core/playwright": "^4.10.2",
+    "axe-core": "^4.10.3",
+    "gremlins.js": "^2.2.0",
+    "playwright": "^1.63.0"
+  }
+}
