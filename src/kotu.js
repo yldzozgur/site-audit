@@ -32,7 +32,21 @@ function disaridanAdres(ayarlar) {
     return ayarlar.disAdres;
   }
 
-  return ayarlar.adres.replace(/^(https?:\/\/)(localhost|127\.0\.0\.1)/, '$1host.docker.internal');
+  // Only the host name is swapped, and only when it is this machine. A blind
+  // text replacement also changes a path that happens to say localhost, turns
+  // 127.0.0.11 into something that is not an address at all, and misses
+  // LOCALHOST written in capitals.
+  try {
+    const okunan = new URL(ayarlar.adres);
+
+    if (['localhost', '127.0.0.1', '0.0.0.0', '::1'].includes(okunan.hostname.toLowerCase())) {
+      okunan.hostname = 'host.docker.internal';
+    }
+
+    return okunan.toString();
+  } catch {
+    return ayarlar.adres;
+  }
 }
 
 /** Whether Docker is here and willing. */

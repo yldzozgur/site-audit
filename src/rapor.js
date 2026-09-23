@@ -46,11 +46,14 @@ function kimlik(bulgu) {
   // Counting that as one finding closed and one opened would make the
   // comparison useless, so a score is known by what it measures, not its value.
   // A score drifts by a point, and a rule broken "in 9 places" becomes 10 when
-  // a row is added to a table. Numbers are what changes between two runs of an
-  // unchanged screen, so the finding is known without them.
-  const yazi = bulgu.tur === 'puan' ? '' : String(bulgu.ne).replace(/\d+/g, '#');
+  // a row is added to a table. Those two numbers are dropped, and no others:
+  // blanking every digit would make three bad values typed into one box read
+  // as one finding, and two of the three would disappear from both runs.
+  const yazi = bulgu.tur === 'puan' ? '' : String(bulgu.ne)
+    .replace(/\(\d+ yerde\)/, '(N yerde)')
+    .replace(/\(\d+ kez\)/, '(N kez)');
 
-  return [bulgu.tur, bulgu.ekran, bulgu.alan || '', bulgu.kural || '', yazi].join('|');
+  return [bulgu.tur, bulgu.ekran, bulgu.alan || '', bulgu.kural || '', bulgu.deneme || '', yazi].join('|');
 }
 
 /** The findings of the newest report already in the folder, or nothing. */
@@ -61,7 +64,15 @@ function oncekiRapor(ayarlar) {
     return null;
   }
 
-  const dosyalar = fs.readdirSync(klasor).filter((d) => d.endsWith('.json')).sort();
+  // By when the file was written rather than by its name. The name is a time
+  // too, but the clock it was written by has changed once already, and a name
+  // from the old one sorts after a newer one, which silently compared a run
+  // against something older than the one before it.
+  const dosyalar = fs.readdirSync(klasor)
+    .filter((d) => d.endsWith('.json'))
+    .map((d) => ({ ad: d, ne_zaman: fs.statSync(path.join(klasor, d)).mtimeMs }))
+    .sort((a, b) => a.ne_zaman - b.ne_zaman)
+    .map((d) => d.ad);
 
   if (dosyalar.length === 0) {
     return null;
@@ -73,7 +84,7 @@ function oncekiRapor(ayarlar) {
     return {
       dosya: dosyalar[dosyalar.length - 1],
       bulgular: okunan.bulgular || [],
-      bolumler: okunan.bolumler || null,
+      bakildi: okunan.bakildi || null,
     };
   } catch {
     return null;
@@ -86,19 +97,27 @@ function oncekiRapor(ayarlar) {
  * On the second round of fixing, the number of findings tells nobody anything:
  * twelve closed and two opened also reads as ten fewer. Both lists are said.
  */
-function farkiSoyle(onceki, simdiki, bolumler) {
+function farkiSoyle(onceki, simdiki, bakildi) {
   // Comparing a run of two parts with a run of eight would report the six that
-  // did not run as fixed. Only the parts both runs did are compared, and the
-  // rest are said to be uncompared rather than counted as anything.
-  const ortak = onceki.bolumler ? onceki.bolumler.filter((b) => bolumler.includes(b)) : bolumler.slice();
-  const bakilir = (bulgu) => !onceki.bolumler || ortak.includes(nereden(bulgu));
+  // did not run as fixed, and so would a part that fell over, or a screen that
+  // did not open today. What is compared is exactly what both runs looked at:
+  // this part, on this screen, finishing both times.
+  if (!onceki.bakildi) {
+    return null;
+  }
+
+  const ortak = new Set(onceki.bakildi.filter((yer) => bakildi.includes(yer)));
+  const bakilir = (bulgu) => ortak.has(`${nereden(bulgu)}|${bulgu.tur === 'kotu-agir' || bulgu.tur === 'kotu-hafif' || nereden(bulgu) === 'bilinen' ? 'site' : bulgu.ekran}`);
 
   const eski = new Map(onceki.bulgular.filter(bakilir).map((b) => [kimlik(b), b]));
   const yeniler = new Map(simdiki.filter(bakilir).map((b) => [kimlik(b), b]));
 
+  const bakilmayan = [...new Set([...onceki.bakildi, ...bakildi].filter((yer) => !ortak.has(yer))
+    .map((yer) => yer.split('|')[0]))];
+
   return {
     dosya: onceki.dosya,
-    bakilmayan: onceki.bolumler ? onceki.bolumler.filter((b) => !ortak.includes(b)) : [],
+    bakilmayan,
     kapanan: [...eski.entries()].filter(([k]) => !yeniler.has(k)).map(([, b]) => b),
     yeni: [...yeniler.entries()].filter(([k]) => !eski.has(k)).map(([, b]) => b),
   };
@@ -106,6 +125,10 @@ function farkiSoyle(onceki, simdiki, bolumler) {
 
 /** Which part of the run a finding came from. */
 function nereden(bulgu) {
+  if (bulgu.bolum) {
+    return bulgu.bolum;
+  }
+
   const tur = bulgu.tur || '';
 
   if (tur === 'erisim-ikinci') return 'erisim2';
@@ -141,6 +164,8 @@ function raporYaz(bulgular, ayarlar, gecenSaniye, fark = null) {
   fs.writeFileSync(jsonYol, JSON.stringify({
     adres: ayarlar.adres,
     bolumler: ayarlar.bolumler,
+    bakildi: ayarlar.bakildi || [],
+    bakilmadi: ayarlar.bakilmadi || [],
     bulgular,
   }, null, 1));
   fs.writeFileSync(mdYol, metin(bulgular, ayarlar, gecenSaniye, fark));
@@ -167,7 +192,7 @@ function metin(bulgular, ayarlar, gecenSaniye, fark) {
 
     if (fark.bakilmayan.length > 0) {
       satirlar.push('');
-      satirlar.push(`Bu koşuda çalışmadığı için karşılaştırılmayan bölümler: ${fark.bakilmayan.join(', ')}.`);
+      satirlar.push(`İki koşudan birinde bakılmadığı için karşılaştırmaya girmeyen bölümler: ${fark.bakilmayan.join(', ')}.`);
     }
     satirlar.push('');
 

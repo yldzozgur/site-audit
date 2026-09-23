@@ -138,6 +138,8 @@ async function calis() {
 
   let tarayici = null;
   const acilmayan = new Set();
+  const bakildi = [];
+  const bakilmadi = [];
 
   try {
     if (koslar.some((b) => b.nasil === 'ekran')) {
@@ -182,7 +184,16 @@ async function calis() {
             console.log(`   ! ${kisa} açılmadı, kalan bölümlerde atlanacak.`);
           }
 
-          buBolum.push(...cikan);
+          // What a part did on a screen is recorded, so a later run knows
+          // whether something missing today was fixed or simply never looked
+          // at. A part that fell over is not a part that found nothing.
+          if (cikan.some((b) => b.tur === 'eksik' || b.tur === 'acilmadi')) {
+            bakilmadi.push(`${bolum.ad}|${ekran}`);
+          } else {
+            bakildi.push(`${bolum.ad}|${ekran}`);
+          }
+
+          buBolum.push(...cikan.map((b) => ({ ...b, bolum: bolum.ad })));
         }
 
         console.log(`   ${buBolum.length} bulgu.`);
@@ -204,13 +215,22 @@ async function calis() {
     console.log('');
     console.log(`== ${bolum.anlat} (dakikalar sürebilir)`);
 
-    const cikan = bolum.ad === 'kotu' ? kotuDenemesi(ayarlar) : bilinenAciklar(ayarlar);
+    const cikan = (bolum.ad === 'kotu' ? kotuDenemesi : bilinenAciklar)(ayarlar);
+
+    if (cikan.some((b) => b.tur === 'eksik')) {
+      bakilmadi.push(`${bolum.ad}|site`);
+    } else {
+      bakildi.push(`${bolum.ad}|site`);
+    }
 
     console.log(`   ${cikan.length} bulgu.`);
-    bulgular.push(...cikan);
+    bulgular.push(...cikan.map((b) => ({ ...b, bolum: bolum.ad })));
   }
 
-  const fark = onceki ? farkiSoyle(onceki, bulgular, ayarlar.bolumler) : null;
+  ayarlar.bakildi = bakildi;
+  ayarlar.bakilmadi = bakilmadi;
+
+  const fark = onceki ? farkiSoyle(onceki, bulgular, bakildi) : null;
   const { mdYol } = raporYaz(bulgular, ayarlar, (Date.now() - basladi) / 1000, fark);
 
   console.log('');

@@ -99,6 +99,15 @@ function ayarlariOku(nerede) {
     throw new Error('"giris" verilecekse en az "adres" ve "kullanici" alanları gerekir.');
   }
 
+  // A part named in the file that nothing answers to used to be accepted in
+  // silence, and the report then said it had run.
+  const taninmayan = (ayarlar.bolumler || []).filter((b) => !SIRA.some((s) => s.ad === b));
+
+  if (taninmayan.length > 0) {
+    throw new Error(`denetim.json içinde bilinmeyen bölüm: ${taninmayan.join(', ')}. `
+      + `Bölümler: ${SIRA.map((s) => s.ad).join(', ')}`);
+  }
+
   ayarlar.kok = path.dirname(path.resolve(yol));
 
   // A password in a file is a password in a repository one day. Written as
@@ -108,7 +117,7 @@ function ayarlariOku(nerede) {
     for (const alan of ['kullanici', 'sifre']) {
       const deger = ayarlar.giris[alan];
 
-      if (typeof deger !== 'string' || !deger.includes('${')) {
+      if (typeof deger !== 'string' || !deger.includes('$')) {
         continue;
       }
 
@@ -118,7 +127,7 @@ function ayarlariOku(nerede) {
       // typed name sent to the site as it stands would be a password in the
       // site's own records of who failed to sign in.
       if (!bulunan) {
-        throw new Error(`"${alan}" değeri ${'${ADI}'} biçiminde olmalı, başka bir şey yazılamaz: ${deger}`);
+        throw new Error(`"${alan}" içinde $ geçiyor. Ortam değişkeni isteniyorsa ${'${ADI}'} biçiminde yazılmalı.`);
       }
 
       if (!process.env[bulunan[1]]) {

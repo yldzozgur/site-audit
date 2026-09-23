@@ -55,14 +55,22 @@ async function tarayiciAc(ayarlar) {
     if (satir.type() === 'error') olaylar.push({ tur: 'konsol', ne: satir.text().slice(0, 160) });
   });
 
-  if (ayarlar.giris) {
-    await girisYap(page, ayarlar);
-  }
-
   const kapat = async () => {
     await context.close().catch(() => {});
     fs.rmSync(klasor, { recursive: true, force: true });
   };
+
+  // A wrong password or a moved login box is the ordinary way this fails, and
+  // it used to leave the browser's profile folder behind every time.
+  try {
+    if (ayarlar.giris) {
+      await girisYap(page, ayarlar);
+    }
+  } catch (hata) {
+    await kapat();
+
+    throw hata;
+  }
 
   return { context, page, olaylar, kapat };
 }

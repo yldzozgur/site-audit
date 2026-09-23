@@ -141,6 +141,17 @@ dosyasını yine de projenin `.gitignore` dosyasına koymak iyi olur.
 `ekranlar` boş bırakılırsa araç başlangıç adresinden bağlantıları `derinlik`
 kadar takip eder ve bulduğu ekranları gezer.
 
+`disAdres` yalnız güvenlik bölümleri (`kotu`, `bilinen`) için gerekir. Onlar
+siteye dışarıdan bakar ve Docker içinde çalışır. `localhost` üzerinde duran bir
+site kendi sayfalarına da `localhost` yazar, konteyner içindeki tarayıcı o
+bağlantıları takip edince kendi kapısını çalar. Site bir tünel ya da alan adı
+üzerinden de açıksa o adres buraya yazılır:
+
+```json
+"adres": "http://localhost:8082/wp-admin/admin.php?page=pano",
+"disAdres": "https://site.example/"
+```
+
 ## Kullanılan araçlar
 
 Playwright (tarayıcı ve tıklama kaydı), axe-core ve pa11y (erişilebilirlik),

@@ -119,12 +119,23 @@ async function hizOlcumu(adres, ayarlar) {
   return bulgular;
 }
 
-/** An address without the parts that change on the way. */
+/**
+ * An address as the comparison needs it, so a redirect is seen as one.
+ *
+ * The question this answers is whether the screen measured is the screen
+ * asked for. On a panel where every screen is one file and a question mark,
+ * dropping the question would make every screen look like every other, and a
+ * measurement of the login page would pass as the page it was sent from.
+ * A trailing slash is not a different screen, and nor is the order of the
+ * things after the question mark.
+ */
 function ayrilmis(adres) {
   try {
     const okunan = new URL(adres);
+    const yol = okunan.pathname.replace(/\/+$/, '');
+    const sorular = [...okunan.searchParams.entries()].sort().map(([a, b]) => `${a}=${b}`).join('&');
 
-    return `${okunan.origin}${okunan.pathname}`;
+    return `${okunan.origin}${yol}${sorular ? `?${sorular}` : ''}`;
   } catch {
     return adres;
   }
