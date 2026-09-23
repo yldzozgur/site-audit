@@ -77,10 +77,15 @@ async function carelessCheck(page, address, settings) {
 
         const said = (field.validationMessage || '') || newText;
 
+        // What the box is holding after being typed into. A date box, a
+        // number box and a box with a length limit simply refuse what does not
+        // fit, and a box that did not take the value has nothing to warn about.
+        const heldValue = field.value;
+
         field.value = valueBefore;
         field.dispatchEvent(new Event('input', { bubbles: true }));
 
-        return { said: said.slice(0, 120), accepted: field.value !== value };
+        return { said: said.slice(0, 120), held: heldValue === value };
       }, { name: box.name, value });
 
       if (result === null) {
@@ -91,7 +96,7 @@ async function carelessCheck(page, address, settings) {
       // value the box itself refuses to hold, such as a letter in a number.
       const countsAsEmpty = value.trim() === '';
 
-      if (!result.said && !countsAsEmpty) {
+      if (!result.said && !countsAsEmpty && result.held) {
         findings.push({
           screen: address,
           type: 'no-warning',
