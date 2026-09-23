@@ -46,11 +46,14 @@ function identity(finding) {
   // Counting that as one finding closed and one opened would make the
   // comparison useless, so a score is known by what it measures, not its value.
   // A score drifts by a point, and a rule broken "in 9 places" becomes 10 when
-  // a row is added to a table. Numbers are what changes between two runs of an
-  // unchanged screen, so the finding is known without them.
-  const text = finding.type === 'score' ? '' : String(finding.detail).replace(/\d+/g, '#');
+  // a row is added to a table. Those two numbers are dropped, and no others:
+  // blanking every digit would make three bad values typed into one box read
+  // as one finding, and two of the three would disappear from both runs.
+  const text = finding.type === 'score' ? '' : String(finding.detail)
+    .replace(/\(\d+ places\)/, '(N places)')
+    .replace(/\(\d+ times\)/, '(N times)');
 
-  return [finding.type, finding.screen, finding.field || '', finding.rule || '', text].join('|');
+  return [finding.type, finding.screen, finding.field || '', finding.rule || '', finding.attempt || '', text].join('|');
 }
 
 /** The findings of the newest report already in the folder, or nothing. */
@@ -61,7 +64,15 @@ function previousReport(settings) {
     return null;
   }
 
-  const files = fs.readdirSync(folder).filter((d) => d.endsWith('.json')).sort();
+  // By when the file was written rather than by its name. The name is a time
+  // too, but the clock it was written by has changed once already, and a name
+  // from the old one sorts after a newer one, which silently compared a run
+  // against something older than the one before it.
+  const files = fs.readdirSync(folder)
+    .filter((d) => d.endsWith('.json'))
+    .map((d) => ({ name: d, writtenAt: fs.statSync(path.join(folder, d)).mtimeMs }))
+    .sort((a, b) => a.writtenAt - b.writtenAt)
+    .map((d) => d.name);
 
   if (files.length === 0) {
     return null;
@@ -73,7 +84,7 @@ function previousReport(settings) {
     return {
       file: files[files.length - 1],
       findings: parsed.findings || [],
-      sections: parsed.sections || null,
+      checked: parsed.checked || null,
     };
   } catch {
     return null;
@@ -86,19 +97,27 @@ function previousReport(settings) {
  * On the second round of fixing, the number of findings tells nobody anything:
  * twelve closed and two opened also reads as ten fewer. Both lists are said.
  */
-function compareRuns(previous, current, sections) {
+function compareRuns(previous, current, checked) {
   // Comparing a run of two parts with a run of eight would report the six that
-  // did not run as fixed. Only the parts both runs did are compared, and the
-  // rest are said to be uncompared rather than counted as anything.
-  const shared = previous.sections ? previous.sections.filter((b) => sections.includes(b)) : sections.slice();
-  const isComparable = (finding) => !previous.sections || shared.includes(sectionOf(finding));
+  // did not run as fixed, and so would a part that fell over, or a screen that
+  // did not open today. What is compared is exactly what both runs looked at:
+  // this part, on this screen, finishing both times.
+  if (!previous.checked) {
+    return null;
+  }
+
+  const shared = new Set(previous.checked.filter((place) => checked.includes(place)));
+  const isComparable = (finding) => shared.has(`${sectionOf(finding)}|${finding.type === 'security-high' || finding.type === 'security-low' || sectionOf(finding) === 'known' ? 'site' : finding.screen}`);
 
   const previousFindings = new Map(previous.findings.filter(isComparable).map((b) => [identity(b), b]));
   const currentFindings = new Map(current.filter(isComparable).map((b) => [identity(b), b]));
 
+  const notCompared = [...new Set([...previous.checked, ...checked].filter((place) => !shared.has(place))
+    .map((place) => place.split('|')[0]))];
+
   return {
     file: previous.file,
-    notCompared: previous.sections ? previous.sections.filter((b) => !shared.includes(b)) : [],
+    notCompared,
     closed: [...previousFindings.entries()].filter(([k]) => !currentFindings.has(k)).map(([, b]) => b),
     opened: [...currentFindings.entries()].filter(([k]) => !previousFindings.has(k)).map(([, b]) => b),
   };
@@ -106,6 +125,10 @@ function compareRuns(previous, current, sections) {
 
 /** Which part of the run a finding came from. */
 function sectionOf(finding) {
+  if (finding.section) {
+    return finding.section;
+  }
+
   const type = finding.type || '';
 
   if (type === 'accessibility-second') return 'accessibility2';
@@ -141,6 +164,8 @@ function writeReport(findings, settings, elapsedSeconds, diff = null) {
   fs.writeFileSync(jsonPath, JSON.stringify({
     address: settings.address,
     sections: settings.sections,
+    checked: settings.checked || [],
+    unchecked: settings.unchecked || [],
     findings,
   }, null, 1));
   fs.writeFileSync(mdPath, render(findings, settings, elapsedSeconds, diff));
@@ -167,7 +192,7 @@ function render(findings, settings, elapsedSeconds, diff) {
 
     if (diff.notCompared.length > 0) {
       lines.push('');
-      lines.push(`Sections not compared because they did not run this time: ${diff.notCompared.join(', ')}.`);
+      lines.push(`Sections left out of the comparison because one of the two runs did not check them: ${diff.notCompared.join(', ')}.`);
     }
     lines.push('');
 

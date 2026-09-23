@@ -138,6 +138,8 @@ async function run() {
 
   let browser = null;
   const unopenedScreens = new Set();
+  const checked = [];
+  const unchecked = [];
 
   try {
     if (selected.some((b) => b.scope === 'screen')) {
@@ -182,7 +184,16 @@ async function run() {
             console.log(`   ! ${shortName} did not open and will be skipped in the remaining sections.`);
           }
 
-          sectionFindings.push(...results);
+          // What a part did on a screen is recorded, so a later run knows
+          // whether something missing today was fixed or simply never looked
+          // at. A part that fell over is not a part that found nothing.
+          if (results.some((b) => b.type === 'unavailable' || b.type === 'unopened')) {
+            unchecked.push(`${section.name}|${screen}`);
+          } else {
+            checked.push(`${section.name}|${screen}`);
+          }
+
+          sectionFindings.push(...results.map((b) => ({ ...b, section: section.name })));
         }
 
         console.log(`   ${sectionFindings.length} finding(s).`);
@@ -204,13 +215,22 @@ async function run() {
     console.log('');
     console.log(`== ${section.description} (this can take minutes)`);
 
-    const results = section.name === 'security' ? securityCheck(settings) : knownHoles(settings);
+    const results = (section.name === 'security' ? securityCheck : knownHoles)(settings);
+
+    if (results.some((b) => b.type === 'unavailable')) {
+      unchecked.push(`${section.name}|site`);
+    } else {
+      checked.push(`${section.name}|site`);
+    }
 
     console.log(`   ${results.length} finding(s).`);
-    findings.push(...results);
+    findings.push(...results.map((b) => ({ ...b, section: section.name })));
   }
 
-  const diff = previous ? compareRuns(previous, findings, settings.sections) : null;
+  settings.checked = checked;
+  settings.unchecked = unchecked;
+
+  const diff = previous ? compareRuns(previous, findings, checked) : null;
   const { mdPath } = writeReport(findings, settings, (Date.now() - startedAt) / 1000, diff);
 
   console.log('');

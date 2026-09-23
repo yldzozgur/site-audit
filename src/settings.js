@@ -99,6 +99,15 @@ function readSettings(where) {
     throw new Error('If "login" is given it needs at least "address" and "username".');
   }
 
+  // A part named in the file that nothing answers to used to be accepted in
+  // silence, and the report then said it had run.
+  const unknown = (settings.sections || []).filter((b) => !ORDER.some((s) => s.name === b));
+
+  if (unknown.length > 0) {
+    throw new Error(`Unknown section in site-audit.json: ${unknown.join(', ')}. `
+      + `Sections: ${ORDER.map((s) => s.name).join(', ')}`);
+  }
+
   settings.root = path.dirname(path.resolve(filePath));
 
   // A password in a file is a password in a repository one day. Written as
@@ -108,7 +117,7 @@ function readSettings(where) {
     for (const field of ['username', 'password']) {
       const value = settings.login[field];
 
-      if (typeof value !== 'string' || !value.includes('${')) {
+      if (typeof value !== 'string' || !value.includes('$')) {
         continue;
       }
 
@@ -118,7 +127,7 @@ function readSettings(where) {
       // typed name sent to the site as it stands would be a password in the
       // site's own records of who failed to sign in.
       if (!found) {
-        throw new Error(`"${field}" has to be written as ${'${NAME}'}, nothing else is allowed: ${value}`);
+        throw new Error(`"${field}" contains a $. If an environment variable is meant, write it as ${'${NAME}'}.`);
       }
 
       if (!process.env[found[1]]) {

@@ -119,12 +119,23 @@ async function measureSpeed(address, settings) {
   return findings;
 }
 
-/** An address without the parts that change on the way. */
+/**
+ * An address as the comparison needs it, so a redirect is seen as one.
+ *
+ * The question this answers is whether the screen measured is the screen
+ * asked for. On a panel where every screen is one file and a question mark,
+ * dropping the question would make every screen look like every other, and a
+ * measurement of the login page would pass as the page it was sent from.
+ * A trailing slash is not a different screen, and nor is the order of the
+ * things after the question mark.
+ */
 function normalized(address) {
   try {
     const parsed = new URL(address);
+    const urlPath = parsed.pathname.replace(/\/+$/, '');
+    const query = [...parsed.searchParams.entries()].sort().map(([a, b]) => `${a}=${b}`).join('&');
 
-    return `${parsed.origin}${parsed.pathname}`;
+    return `${parsed.origin}${urlPath}${query ? `?${query}` : ''}`;
   } catch {
     return address;
   }

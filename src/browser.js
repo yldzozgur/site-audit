@@ -55,14 +55,22 @@ async function openBrowser(settings) {
     if (line.type() === 'error') events.push({ type: 'console', detail: line.text().slice(0, 160) });
   });
 
-  if (settings.login) {
-    await signIn(page, settings);
-  }
-
   const close = async () => {
     await context.close().catch(() => {});
     fs.rmSync(folder, { recursive: true, force: true });
   };
+
+  // A wrong password or a moved login box is the ordinary way this fails, and
+  // it used to leave the browser's profile folder behind every time.
+  try {
+    if (settings.login) {
+      await signIn(page, settings);
+    }
+  } catch (error) {
+    await close();
+
+    throw error;
+  }
 
   return { context, page, events, close };
 }

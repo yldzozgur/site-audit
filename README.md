@@ -146,6 +146,17 @@ still a good idea to put `site-audit.json` in the project's `.gitignore`.
 If `screens` is left empty, the tool follows the links from the start address
 as far as `depth` and walks the screens it finds.
 
+`publicAddress` is only needed for the security sections (`security`, `known`).
+They look at the site from outside and run inside Docker. A site served on
+`localhost` writes `localhost` into its own pages, and when the browser in the
+container follows those links it knocks on its own door. If the site is also
+reachable through a tunnel or a domain name, that address goes here:
+
+```json
+"address": "http://localhost:8082/wp-admin/admin.php?page=dashboard",
+"publicAddress": "https://site.example/"
+```
+
 ## Tools used
 
 Playwright (browser and click recording), axe-core and pa11y (accessibility),

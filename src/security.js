@@ -32,7 +32,21 @@ function outsideAddress(settings) {
     return settings.publicAddress;
   }
 
-  return settings.address.replace(/^(https?:\/\/)(localhost|127\.0\.0\.1)/, '$1host.docker.internal');
+  // Only the host name is swapped, and only when it is this machine. A blind
+  // text replacement also changes a path that happens to say localhost, turns
+  // 127.0.0.11 into something that is not an address at all, and misses
+  // LOCALHOST written in capitals.
+  try {
+    const parsed = new URL(settings.address);
+
+    if (['localhost', '127.0.0.1', '0.0.0.0', '::1'].includes(parsed.hostname.toLowerCase())) {
+      parsed.hostname = 'host.docker.internal';
+    }
+
+    return parsed.toString();
+  } catch {
+    return settings.address;
+  }
 }
 
 /** Whether Docker is here and willing. */
