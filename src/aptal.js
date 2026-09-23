@@ -60,6 +60,11 @@ async function aptalDenemesi(page, adres, ayarlar) {
 
         if (!alan) return null;
 
+        // A line break typed into a one line box is taken out by the browser
+        // before the page ever sees it, on every site there has ever been.
+        // Asking the screen to warn about it is asking about the browser.
+        if (alan.tagName !== 'TEXTAREA' && /[\r\n]/.test(deger)) return { atlandi: true };
+
         // The screen says things in its own way: a bubble the browser owns, a
         // line under the box, a red word beside the label. Rather than guess
         // at class names, the area around the box is read before and after,
@@ -77,13 +82,23 @@ async function aptalDenemesi(page, adres, ayarlar) {
 
         const soylenen = (alan.validationMessage || '') || yeniYazi;
 
+        // Whether the box is holding anything at all afterwards. Refusing is
+        // the one thing a box does silently and correctly: a date box handed
+        // the word "a" is left empty, and there is nothing to warn about.
+        //
+        // Holding something else is not refusing. A box that quietly reshapes
+        // what was typed, or strips the characters it does not like, is the
+        // worst case of all, because the office reads back something it never
+        // wrote. Those have to stay in the report.
+        const tuttugu = alan.value;
+
         alan.value = oncekiDeger;
         alan.dispatchEvent(new Event('input', { bubbles: true }));
 
-        return { soylenen: soylenen.slice(0, 120), kabul: alan.value !== deger };
+        return { soylenen: soylenen.slice(0, 120), tuttu: tuttugu !== '' };
       }, { ad: kutu.ad, deger });
 
-      if (sonuc === null) {
+      if (sonuc === null || sonuc.atlandi) {
         continue;
       }
 
@@ -91,7 +106,7 @@ async function aptalDenemesi(page, adres, ayarlar) {
       // value the box itself refuses to hold, such as a letter in a number.
       const bosSayilir = deger.trim() === '';
 
-      if (!sonuc.soylenen && !bosSayilir) {
+      if (!sonuc.soylenen && !bosSayilir && sonuc.tuttu) {
         bulgular.push({
           ekran: adres,
           tur: 'uyari-yok',
