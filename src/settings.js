@@ -43,6 +43,10 @@ const DEFAULTS = {
   knownMinutes: 8,
   // Where last run's pictures are kept.
   visualFolder: 'audit-visual',
+  // Findings the project has looked at and decided are right, each with the
+  // reason written down. They are not hidden: they are counted and their
+  // reasons are printed, so the next person can disagree with them.
+  accepted: [],
   // Where the report is written.
   report: 'audit-report',
 };
@@ -106,6 +110,13 @@ function readSettings(where) {
   if (unknown.length > 0) {
     throw new Error(`Unknown section in site-audit.json: ${unknown.join(', ')}. `
       + `Sections: ${ORDER.map((s) => s.name).join(', ')}`);
+  }
+
+  for (const [index, entry] of (settings.accepted || []).entries()) {
+    if (!entry || typeof entry !== 'object' || !entry.reason) {
+      throw new Error(`"accepted" list, entry ${index + 1} has no "reason". `
+        + 'A finding can only be accepted with its reason written down.');
+    }
   }
 
   settings.root = path.dirname(path.resolve(filePath));

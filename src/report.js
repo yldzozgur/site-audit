@@ -182,8 +182,51 @@ function sectionOf(finding) {
   return '';
 }
 
+/**
+ * Whether the project has already looked at this one and said why it is right.
+ *
+ * Every part given has to match. A line with only a value named covers that
+ * value everywhere; one that also names a box covers it in that box alone.
+ */
+function acceptedBy(finding, accepted) {
+  return (accepted || []).find((entry) => {
+    for (const field of ['type', 'screen', 'field', 'attempt', 'rule']) {
+      if (entry[field] !== undefined && entry[field] !== finding[field]) {
+        return false;
+      }
+    }
+
+    return true;
+  }) || null;
+}
+
+/** Splits what was found from what the project has already answered for. */
+function separateAccepted(findings, accepted) {
+  const remaining = [];
+  const acceptances = new Map();
+
+  for (const finding of findings) {
+    const entry = acceptedBy(finding, accepted);
+
+    if (!entry) {
+      remaining.push(finding);
+
+      continue;
+    }
+
+    if (!acceptances.has(entry.reason)) {
+      acceptances.set(entry.reason, 0);
+    }
+
+    acceptances.set(entry.reason, acceptances.get(entry.reason) + 1);
+  }
+
+  return { remaining, acceptances };
+}
+
 /** Writes the report next to the project and says where it went. */
-function writeReport(findings, settings, elapsedSeconds, diff = null) {
+function writeReport(all, settings, elapsedSeconds, diff = null) {
+  const { remaining: findings, acceptances } = separateAccepted(all, settings.accepted);
   const folder = path.resolve(settings.root, settings.report);
 
   fs.mkdirSync(folder, { recursive: true });
@@ -205,12 +248,12 @@ function writeReport(findings, settings, elapsedSeconds, diff = null) {
     unchecked: settings.unchecked || [],
     findings,
   }, null, 1));
-  fs.writeFileSync(mdPath, render(findings, settings, elapsedSeconds, diff));
+  fs.writeFileSync(mdPath, render(findings, settings, elapsedSeconds, diff, acceptances));
 
-  return { mdPath, jsonPath };
+  return { mdPath, jsonPath, remaining: findings.length, accepted: all.length - findings.length };
 }
 
-function render(findings, settings, elapsedSeconds, diff) {
+function render(findings, settings, elapsedSeconds, diff, acceptances) {
   const lines = [];
 
   lines.push(`# Audit report`);
@@ -221,6 +264,24 @@ function render(findings, settings, elapsedSeconds, diff) {
   lines.push(`Findings: ${findings.length}`);
   lines.push(`Sections: ${(settings.sections || []).join(', ')}`);
   lines.push('');
+
+  if (acceptances && acceptances.size > 0) {
+    const total = [...acceptances.values()].reduce((a, b) => a + b, 0);
+
+    lines.push(`## Looked at and found right (${total})`);
+    lines.push('');
+    lines.push('These are accepted in site-audit.json, each with its reason. If you disagree with');
+    lines.push('a reason, delete that line and the finding comes back.');
+    lines.push('');
+    lines.push('| Reason | How many |');
+    lines.push('|---|---|');
+
+    for (const [reason, count] of [...acceptances.entries()].sort((a, b) => b[1] - a[1])) {
+      lines.push(`| ${reason} | ${count} |`);
+    }
+
+    lines.push('');
+  }
 
   if (diff) {
     lines.push(`## Compared with the last run (${diff.file})`);

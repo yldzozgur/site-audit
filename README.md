@@ -119,6 +119,32 @@ AUDIT_PASSWORD='...' site-audit
 If the variable is not set the tool does not run, and says so plainly. It is
 still a good idea to put `site-audit.json` in the project's `.gitignore`.
 
+## Looked at and found right
+
+Not every finding is a fault. A password box can take any character, a twelve
+digit telephone number is valid, and some of the zeros in the boxes are written
+by the panel itself. Rather than quietly dropping these from the report, they
+are written into `site-audit.json` with the reason:
+
+```json
+"accepted": [
+  { "attempt": "database injection", "reason": "A free text box has to accept quotes, and the save path already cleans them." },
+  { "field": "s_phone", "attempt": "twelve digit number", "reason": "A twelve digit telephone number is valid." }
+]
+```
+
+Every key given has to match. With only `attempt`, that value is accepted in
+every box; with `field` as well, only in that box. `type`, `screen`, `field`,
+`attempt` and `rule` can be used for matching.
+
+`reason` is required. A line without a reason stops the tool from starting at
+all, because an acceptance with no reason soon becomes a silence nobody
+remembers agreeing to.
+
+Accepted findings are listed at the top of the report with their count and
+reason. Anybody who disagrees with a reason deletes that line and the finding
+comes back.
+
 ## Example config file
 
 ```json

@@ -238,7 +238,7 @@ async function run() {
   settings.unchecked = unchecked;
 
   const diff = previous ? compareRuns(previous, findings, checked) : null;
-  const { mdPath } = writeReport(findings, settings, (Date.now() - startedAt) / 1000, diff);
+  const { mdPath, remaining, accepted } = writeReport(findings, settings, (Date.now() - startedAt) / 1000, diff);
 
   console.log('');
 
@@ -250,7 +250,11 @@ async function run() {
     console.log(`Screens that did not open: ${unopenedScreens.size}. Fix these first.`);
   }
 
-  console.log(`${findings.length} finding(s). Report: ${path.relative(process.cwd(), mdPath)}`);
+  if (accepted > 0) {
+    console.log(`${accepted} finding(s) accepted in site-audit.json with a reason.`);
+  }
+
+  console.log(`${remaining} finding(s). Report: ${path.relative(process.cwd(), mdPath)}`);
 
   return 0;
 }
