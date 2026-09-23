@@ -15,6 +15,11 @@ const path = require('path');
 const VARSAYILAN = {
   // The address the walk starts at.
   adres: '',
+  // The address the site answers to from outside, for the two scanners that
+  // look at it the way a stranger would. A site served on localhost writes
+  // localhost into its own pages, and a scanner in a container following those
+  // links reaches itself, so a project behind a tunnel gives that address here.
+  disAdres: '',
   // How to sign in, if the screens need it.
   giris: null,
   // Screens to walk. Empty means: follow the links from the start address.
@@ -25,13 +30,42 @@ const VARSAYILAN = {
   dokunma: [],
   // Words on buttons this run must not press, whatever the screen calls them.
   basma: ['delete', 'remove', 'sil', 'kaldır', 'logout', 'log out', 'çıkış'],
-  // Which parts to run.
-  bolumler: ['aptal', 'maymun', 'erisim', 'kotu'],
+  // Which parts to run. The order they are written here is not the order they
+  // run in; that is fixed, in SIRA below.
+  bolumler: ['erisim', 'erisim2', 'hiz', 'goruntu', 'aptal', 'kotu', 'bilinen'],
   // How long a monkey run lasts on one screen, in milliseconds.
   maymunSuresi: 8000,
+  // Measuring speed costs about fifteen seconds a screen, so only the first
+  // few are measured unless the project says otherwise.
+  hizEnCok: 3,
+  // How many minutes the security scans may take.
+  kotuSuresi: 5,
+  bilinenSuresi: 8,
+  // Where last run's pictures are kept.
+  goruntuKlasoru: 'denetim-goruntu',
   // Where the report is written.
   rapor: 'denetim-raporu',
 };
+
+/**
+ * The order the parts run in, and what each one is allowed to touch.
+ *
+ * It goes from the parts that only look, through the ones that type without
+ * sending, to the one that presses things. The reason is not tidiness: the
+ * monkey changes what the site holds, so everything that reads the site as the
+ * office left it has to have finished before it starts. The two security scans
+ * come last because they take minutes rather than seconds.
+ */
+const SIRA = [
+  { ad: 'erisim', nasil: 'ekran', anlat: 'Erişilebilirlik (axe-core)' },
+  { ad: 'erisim2', nasil: 'ekran', anlat: 'Erişilebilirlik, ikinci görüş (pa11y)' },
+  { ad: 'hiz', nasil: 'ekran', anlat: 'Hız ve puanlar (Lighthouse)' },
+  { ad: 'goruntu', nasil: 'ekran', anlat: 'Geçen koşuyla görüntü farkı' },
+  { ad: 'aptal', nasil: 'ekran', anlat: 'Aptal ve kötü niyetli girdiler' },
+  { ad: 'maymun', nasil: 'ekran', anlat: 'Rastgele tıklama (gremlins.js), VERİYE DOKUNUR' },
+  { ad: 'kotu', nasil: 'site', anlat: 'Güvenlik taraması (OWASP ZAP)' },
+  { ad: 'bilinen', nasil: 'site', anlat: 'Bilinen açıklar (Nuclei)' },
+];
 
 /**
  * Reads the file, fills in what it does not say, and refuses what cannot work.
@@ -65,6 +99,15 @@ function ayarlariOku(nerede) {
     throw new Error('"giris" verilecekse en az "adres" ve "kullanici" alanları gerekir.');
   }
 
+  // A part named in the file that nothing answers to used to be accepted in
+  // silence, and the report then said it had run.
+  const taninmayan = (ayarlar.bolumler || []).filter((b) => !SIRA.some((s) => s.ad === b));
+
+  if (taninmayan.length > 0) {
+    throw new Error(`denetim.json içinde bilinmeyen bölüm: ${taninmayan.join(', ')}. `
+      + `Bölümler: ${SIRA.map((s) => s.ad).join(', ')}`);
+  }
+
   ayarlar.kok = path.dirname(path.resolve(yol));
 
   // A password in a file is a password in a repository one day. Written as
@@ -73,9 +116,22 @@ function ayarlariOku(nerede) {
   if (ayarlar.giris) {
     for (const alan of ['kullanici', 'sifre']) {
       const deger = ayarlar.giris[alan];
-      const bulunan = typeof deger === 'string' ? /^\$\{([A-Z0-9_]+)\}$/.exec(deger) : null;
+
+      if (typeof deger !== 'string') {
+        continue;
+      }
+
+      const bulunan = /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(deger);
 
       if (!bulunan) {
+        // A password may hold a dollar and most do not mean anything by it.
+        // What is refused is the shape somebody meant as a variable and got
+        // slightly wrong, because sent as it stands it becomes a password in
+        // the site's own record of who failed to sign in.
+        if (/^\$[A-Za-z_][A-Za-z0-9_]*$/.test(deger) || /\$\{/.test(deger)) {
+          throw new Error(`"${alan}" bir ortam değişkeni gibi yazılmış ama biçim yanlış. Doğrusu: ${'${ADI}'}`);
+        }
+
         continue;
       }
 
@@ -90,4 +146,4 @@ function ayarlariOku(nerede) {
   return ayarlar;
 }
 
-module.exports = { ayarlariOku, VARSAYILAN };
+module.exports = { ayarlariOku, VARSAYILAN, SIRA };

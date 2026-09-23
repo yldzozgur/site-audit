@@ -8,13 +8,33 @@
 
 'use strict';
 
+const fs = require('fs');
+const net = require('net');
+const os = require('os');
+const path = require('path');
 const { chromium } = require('playwright');
 
 /** Opens the browser and signs in if the project said how. */
 async function tarayiciAc(ayarlar) {
-  const browser = await chromium.launch({ headless: ayarlar.pencere !== true });
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
-  const page = await context.newPage();
+  // Lighthouse measures through the debugging port of a browser somebody else
+  // opened. Opening it here means the measurement happens in the same signed
+  // in window as everything else, rather than against a login page.
+  const port = await bosPort();
+
+  ayarlar.cdpPort = port;
+
+  // A window of its own rather than a fresh context inside a shared browser:
+  // Lighthouse arrives later through the debugging port and opens its page in
+  // the browser's default context. A context created with newContext() is not
+  // that one, so the signed in cookies would not be there and every screen
+  // would be measured as the login page it gets redirected to.
+  const klasor = fs.mkdtempSync(path.join(os.tmpdir(), 'denetim-'));
+  const context = await chromium.launchPersistentContext(klasor, {
+    headless: ayarlar.pencere !== true,
+    viewport: { width: 1440, height: 1000 },
+    args: [`--remote-debugging-port=${port}`],
+  });
+  const page = context.pages()[0] || await context.newPage();
 
   page.setDefaultTimeout(45000);
   page.setDefaultNavigationTimeout(45000);
@@ -35,11 +55,24 @@ async function tarayiciAc(ayarlar) {
     if (satir.type() === 'error') olaylar.push({ tur: 'konsol', ne: satir.text().slice(0, 160) });
   });
 
-  if (ayarlar.giris) {
-    await girisYap(page, ayarlar);
+  const kapat = async () => {
+    await context.close().catch(() => {});
+    fs.rmSync(klasor, { recursive: true, force: true });
+  };
+
+  // A wrong password or a moved login box is the ordinary way this fails, and
+  // it used to leave the browser's profile folder behind every time.
+  try {
+    if (ayarlar.giris) {
+      await girisYap(page, ayarlar);
+    }
+  } catch (hata) {
+    await kapat();
+
+    throw hata;
   }
 
-  return { browser, context, page, olaylar };
+  return { context, page, olaylar, kapat };
 }
 
 /** Signs in the way the project described, and says so if it did not work. */
@@ -83,6 +116,20 @@ async function git(page, adres) {
   }
 
   return false;
+}
+
+/** A port nothing else is listening on. */
+function bosPort() {
+  return new Promise((bitir, hata) => {
+    const sunucu = net.createServer();
+
+    sunucu.on('error', hata);
+    sunucu.listen(0, '127.0.0.1', () => {
+      const { port } = sunucu.address();
+
+      sunucu.close(() => bitir(port));
+    });
+  });
 }
 
 /** Everything the page complained about since it was last asked. */

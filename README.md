@@ -19,8 +19,8 @@ npx playwright install chromium
 npm link          # "denetim" komutu her klasörde çalışır
 ```
 
-Güvenlik taraması (kotu bölümü) için ayrıca Docker gerekir. Diğer bölümler
-Docker olmadan çalışır.
+Güvenlik bölümleri (`kotu`, `bilinen`) için ayrıca Docker gerekir. Diğer
+bölümler Docker olmadan çalışır.
 
 ## Kullanım
 
@@ -29,27 +29,63 @@ bulunduğu klasördeki dosyayı okur.
 
 ```
 denetim ornek > denetim.json    örnek ayar dosyası yazar
-denetim                         bütün bölümleri çalıştırır
+denetim                         bütün bölümleri sırasıyla çalıştırır
 denetim aptal erisim            yalnız yazılan bölümleri çalıştırır
+denetim maymun                  veriye dokunan bölüm, yalnız adıyla çalışır
+denetim --karsilastir           geçen koşuya göre ne kapandı, ne yeni
 denetim --pencere               tarayıcıyı görünür açar
+denetim kaydet <adres>          kendi tıklamalarını test olarak kaydeder
 denetim --yardim                kısa yardım
 ```
 
 Rapor, `denetim.json` yanındaki `denetim-raporu/` klasörüne markdown ve json
 olarak yazılır. Markdown okumak için, json başka bir araca vermek içindir.
 
-## Bölümler
+## Bölümler ve çalışma sırası
 
-| Bölüm | Ne yapar | Neye bakar |
-|---|---|---|
-| `aptal` | Her kutuya on iki değer yazar: tek harf, sadece rakam, eksi sayı, sıfır, on iki haneli sayı, 300 karakter, boşluk, betik etiketi, olay taşıyan etiket, veritabanı denemesi, emoji, satır sonu | Ekran bir şey söyledi mi |
-| `maymun` | gremlins.js ile rastgele tıklar, yazar, kaydırır | Betik hatası, 500 dönen istek, kapanmayan kutu |
-| `erisim` | axe-core kurallarını uygular (wcag2a, wcag2aa, best-practice) | Erişilebilirlik ve adı olmayan kutular |
-| `kotu` | OWASP ZAP ile pasif güvenlik taraması (Docker) | Eksik başlık, açıkta kalan bilgi |
+Sıra sabittir. Hangi sırayla yazarsan yaz, araç kendi sırasıyla koşar.
+
+| # | Bölüm | Ne yapar | Veriye dokunur mu |
+|---|---|---|---|
+| 1 | `erisim` | axe-core kuralları (wcag2a, wcag2aa, best-practice) | hayır |
+| 2 | `erisim2` | pa11y ile ikinci görüş (HTML CodeSniffer) | hayır |
+| 3 | `hiz` | Lighthouse: hız ve iyi alışkanlık puanı | hayır |
+| 4 | `goruntu` | geçen koşunun ekran görüntüsüyle karşılaştırma | hayır |
+| 5 | `aptal` | her kutuya on iki kötü değer yazar | hayır, form göndermez |
+| 6 | `maymun` | gremlins.js ile rastgele tıklar, yazar, kaydırır | **evet** |
+| 7 | `kotu` | OWASP ZAP ile pasif güvenlik taraması | hayır |
+| 8 | `bilinen` | Nuclei ile bilinen açık şablonları | hayır |
+
+Sıranın sebebi düzen değil. `maymun` sitenin tuttuğu veriyi değiştirir, o
+yüzden siteyi ofisin bıraktığı hâliyle okuyan bütün bölümler ondan önce
+bitmiş olmalıdır. İki güvenlik taraması en sonda, çünkü saniye değil dakika
+sürerler.
+
+`maymun` kendiliğinden çalışmaz. Adıyla istenmesi gerekir (`denetim maymun`),
+çünkü gerçek veri üzerinde çalıştırılan bir maymunun ne yaptığı ancak yedekten
+dönülerek anlaşılır.
 
 `aptal` bölümü hiçbir formu göndermez. Değerleri kutuya yazar, ekranın itiraz
 edip etmediğine bakar ve eski değeri geri koyar. Kaydedildiğinde ne yazıldığı
 projenin kendi testlerinin işidir; onlar ne yazılması gerektiğini bilir.
+
+Bir ekran hiç açılmazsa araç onu kalan bölümlerde atlar ve sonunda kaç ekranın
+açılmadığını söyler. Açılmayan bir ekranın diğer bulguları zaten tahmin olur.
+
+## Nasıl kullanılır
+
+Bölüm bölüm düzeltme yapılmaz. Bir koşu, bir rapor, sonra ayıklama:
+
+1. `denetim` ile hepsini koş, tek rapor çıksın.
+2. Bulguları üçe ayır: hemen düzeltilecek (veri kaybı, veri sızması, yanlış
+   sayı, yetki), açık işlere yazılacak, hiç yapılmayacak.
+3. Yalnız birinci kovayı düzelt.
+4. `denetim --karsilastir` ile bir daha koş. Rapor, geçen koşuya göre neyin
+   kapandığını ve neyin yeni çıktığını yazar.
+
+Sebebi: aynı kutuyu axe de, pa11y de, `aptal` da ayrı ayrı yazar. Araç araç
+düzeltirsen aynı şeyi üç kere düzeltirsin. Neyin önemli olduğu da ancak
+tamamı görülünce belli olur.
 
 ## Veriye dokunmama
 
@@ -95,7 +131,8 @@ dosyasını yine de projenin `.gitignore` dosyasına koymak iyi olur.
   "ekranlar": ["/panel/ogrenciler", "/panel/ogrenci-ekle"],
   "derinlik": 1,
   "dokunma": ["logout", "action=delete"],
-  "bolumler": ["aptal", "maymun", "erisim", "kotu"],
+  "bolumler": ["erisim", "erisim2", "hiz", "goruntu", "aptal", "kotu", "bilinen"],
+  "hizEnCok": 3,
   "maymunSuresi": 8000,
   "rapor": "denetim-raporu"
 }
@@ -104,7 +141,24 @@ dosyasını yine de projenin `.gitignore` dosyasına koymak iyi olur.
 `ekranlar` boş bırakılırsa araç başlangıç adresinden bağlantıları `derinlik`
 kadar takip eder ve bulduğu ekranları gezer.
 
+`disAdres` yalnız güvenlik bölümleri (`kotu`, `bilinen`) için gerekir. Onlar
+siteye dışarıdan bakar ve Docker içinde çalışır. `localhost` üzerinde duran bir
+site kendi sayfalarına da `localhost` yazar, konteyner içindeki tarayıcı o
+bağlantıları takip edince kendi kapısını çalar. Site bir tünel ya da alan adı
+üzerinden de açıksa o adres buraya yazılır:
+
+```json
+"adres": "http://localhost:8082/wp-admin/admin.php?page=pano",
+"disAdres": "https://site.example/"
+```
+
 ## Kullanılan araçlar
 
-Playwright (tarayıcı), axe-core (erişilebilirlik), gremlins.js (rastgele
-tıklama), OWASP ZAP (güvenlik). Hepsi kendi lisanslarıyla gelir.
+Playwright (tarayıcı ve tıklama kaydı), axe-core ve pa11y (erişilebilirlik),
+Lighthouse (hız ve puan), pixelmatch (görüntü farkı), gremlins.js (rastgele
+tıklama), OWASP ZAP ve Nuclei (güvenlik). Hepsi kendi lisanslarıyla gelir.
+
+BackstopJS yerine görüntü karşılaştırması pixelmatch ile araç içinde yapılıyor.
+BackstopJS kendi ayar dosyası ve kendi tarayıcısıyla gelir, yani aynı gezintiyi
+ikinci kez yapardı; burada karşılaştırma, zaten açık olan sayfanın görüntüsü
+üzerinden yürüyor.

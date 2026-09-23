@@ -17,6 +17,38 @@ const { execFileSync, spawnSync } = require('child_process');
 
 const GORUNTU = 'ghcr.io/zaproxy/zaproxy:stable';
 
+/**
+ * The address to hand a scanner running in a container.
+ *
+ * A project that says how it is reached from outside is taken at its word. One
+ * that does not is assumed to be on this machine, and the container is given
+ * the host's own name, which is not the same as localhost once you are inside
+ * a container. That second case only half works: the pages of a site served on
+ * localhost carry localhost in their own links, and the scanner following them
+ * ends up knocking on its own door. Projects behind a tunnel should say so.
+ */
+function disaridanAdres(ayarlar) {
+  if (ayarlar.disAdres) {
+    return ayarlar.disAdres;
+  }
+
+  // Only the host name is swapped, and only when it is this machine. A blind
+  // text replacement also changes a path that happens to say localhost, turns
+  // 127.0.0.11 into something that is not an address at all, and misses
+  // LOCALHOST written in capitals.
+  try {
+    const okunan = new URL(ayarlar.adres);
+
+    if (['localhost', '127.0.0.1', '0.0.0.0', '[::1]'].includes(okunan.hostname.toLowerCase())) {
+      okunan.hostname = 'host.docker.internal';
+    }
+
+    return okunan.toString();
+  } catch {
+    return ayarlar.adres;
+  }
+}
+
 /** Whether Docker is here and willing. */
 function dockerVarMi() {
   try {
@@ -40,7 +72,7 @@ function kotuDenemesi(ayarlar) {
     return [{ ekran: ayarlar.adres, tur: 'eksik', ne: 'Docker çalışmıyor, kötü niyet taraması atlandı.' }];
   }
 
-  const adres = ayarlar.adres.replace('localhost', 'host.docker.internal').replace('127.0.0.1', 'host.docker.internal');
+  const adres = disaridanAdres(ayarlar);
 
   const calisan = spawnSync('docker', [
     'run', '--rm',
@@ -84,4 +116,4 @@ function kotuDenemesi(ayarlar) {
   return bulgular;
 }
 
-module.exports = { kotuDenemesi, dockerVarMi };
+module.exports = { kotuDenemesi, dockerVarMi, disaridanAdres };
