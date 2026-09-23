@@ -60,6 +60,11 @@ async function carelessCheck(page, address, settings) {
 
         if (!field) return null;
 
+        // A line break typed into a one line box is taken out by the browser
+        // before the page ever sees it, on every site there has ever been.
+        // Asking the screen to warn about it is asking about the browser.
+        if (field.tagName !== 'TEXTAREA' && /[\r\n]/.test(value)) return { skipped: true };
+
         // The screen says things in its own way: a bubble the browser owns, a
         // line under the box, a red word beside the label. Rather than guess
         // at class names, the area around the box is read before and after,
@@ -77,18 +82,23 @@ async function carelessCheck(page, address, settings) {
 
         const said = (field.validationMessage || '') || newText;
 
-        // What the box is holding after being typed into. A date box, a
-        // number box and a box with a length limit simply refuse what does not
-        // fit, and a box that did not take the value has nothing to warn about.
+        // Whether the box is holding anything at all afterwards. Refusing is
+        // the one thing a box does silently and correctly: a date box handed
+        // the word "a" is left empty, and there is nothing to warn about.
+        //
+        // Holding something else is not refusing. A box that quietly reshapes
+        // what was typed, or strips the characters it does not like, is the
+        // worst case of all, because the office reads back something it never
+        // wrote. Those have to stay in the report.
         const heldValue = field.value;
 
         field.value = valueBefore;
         field.dispatchEvent(new Event('input', { bubbles: true }));
 
-        return { said: said.slice(0, 120), held: heldValue === value };
+        return { said: said.slice(0, 120), held: heldValue !== '' };
       }, { name: box.name, value });
 
-      if (result === null) {
+      if (result === null || result.skipped) {
         continue;
       }
 
