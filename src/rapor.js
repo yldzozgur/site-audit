@@ -45,7 +45,10 @@ function kimlik(bulgu) {
   // A score drifts by a point between two runs of the same unchanged screen.
   // Counting that as one finding closed and one opened would make the
   // comparison useless, so a score is known by what it measures, not its value.
-  const yazi = bulgu.tur === 'puan' ? '' : bulgu.ne;
+  // A score drifts by a point, and a rule broken "in 9 places" becomes 10 when
+  // a row is added to a table. Numbers are what changes between two runs of an
+  // unchanged screen, so the finding is known without them.
+  const yazi = bulgu.tur === 'puan' ? '' : String(bulgu.ne).replace(/\d+/g, '#');
 
   return [bulgu.tur, bulgu.ekran, bulgu.alan || '', bulgu.kural || '', yazi].join('|');
 }
@@ -67,7 +70,11 @@ function oncekiRapor(ayarlar) {
   try {
     const okunan = JSON.parse(fs.readFileSync(path.join(klasor, dosyalar[dosyalar.length - 1]), 'utf8'));
 
-    return { dosya: dosyalar[dosyalar.length - 1], bulgular: okunan.bulgular || [] };
+    return {
+      dosya: dosyalar[dosyalar.length - 1],
+      bulgular: okunan.bulgular || [],
+      bolumler: okunan.bolumler || null,
+    };
   } catch {
     return null;
   }
@@ -79,15 +86,40 @@ function oncekiRapor(ayarlar) {
  * On the second round of fixing, the number of findings tells nobody anything:
  * twelve closed and two opened also reads as ten fewer. Both lists are said.
  */
-function farkiSoyle(onceki, simdiki) {
-  const eski = new Map(onceki.bulgular.map((b) => [kimlik(b), b]));
-  const yeniler = new Map(simdiki.map((b) => [kimlik(b), b]));
+function farkiSoyle(onceki, simdiki, bolumler) {
+  // Comparing a run of two parts with a run of eight would report the six that
+  // did not run as fixed. Only the parts both runs did are compared, and the
+  // rest are said to be uncompared rather than counted as anything.
+  const ortak = onceki.bolumler ? onceki.bolumler.filter((b) => bolumler.includes(b)) : bolumler.slice();
+  const bakilir = (bulgu) => !onceki.bolumler || ortak.includes(nereden(bulgu));
+
+  const eski = new Map(onceki.bulgular.filter(bakilir).map((b) => [kimlik(b), b]));
+  const yeniler = new Map(simdiki.filter(bakilir).map((b) => [kimlik(b), b]));
 
   return {
     dosya: onceki.dosya,
+    bakilmayan: onceki.bolumler ? onceki.bolumler.filter((b) => !ortak.includes(b)) : [],
     kapanan: [...eski.entries()].filter(([k]) => !yeniler.has(k)).map(([, b]) => b),
     yeni: [...yeniler.entries()].filter(([k]) => !eski.has(k)).map(([, b]) => b),
   };
+}
+
+/** Which part of the run a finding came from. */
+function nereden(bulgu) {
+  const tur = bulgu.tur || '';
+
+  if (tur === 'erisim-ikinci') return 'erisim2';
+  if (tur.startsWith('erisim')) return 'erisim';
+  if (tur.startsWith('puan')) return 'hiz';
+  if (tur.startsWith('goruntu')) return 'goruntu';
+  if (tur === 'uyari-yok') return 'aptal';
+  if (tur.startsWith('maymun')) return 'maymun';
+  if (tur.startsWith('kotu')) return 'kotu';
+  if (tur.startsWith('bilinen')) return 'bilinen';
+
+  // A screen that would not open, a part that could not run, a note: these
+  // belong to whichever part met them, so they are never called closed.
+  return '';
 }
 
 /** Writes the report next to the project and says where it went. */
@@ -96,11 +128,21 @@ function raporYaz(bulgular, ayarlar, gecenSaniye, fark = null) {
 
   fs.mkdirSync(klasor, { recursive: true });
 
-  const damga = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+  // The report names screens and quotes what is on them, so it stays out of
+  // the project's history the same way the pictures do.
+  if (!fs.existsSync(path.join(klasor, '.gitignore'))) {
+    fs.writeFileSync(path.join(klasor, '.gitignore'), '*\n');
+  }
+
+  const damga = saatDamgasi().replace(/[: ]/g, '-');
   const mdYol = path.join(klasor, `denetim-${damga}.md`);
   const jsonYol = path.join(klasor, `denetim-${damga}.json`);
 
-  fs.writeFileSync(jsonYol, JSON.stringify({ adres: ayarlar.adres, bulgular }, null, 1));
+  fs.writeFileSync(jsonYol, JSON.stringify({
+    adres: ayarlar.adres,
+    bolumler: ayarlar.bolumler,
+    bulgular,
+  }, null, 1));
   fs.writeFileSync(mdYol, metin(bulgular, ayarlar, gecenSaniye, fark));
 
   return { mdYol, jsonYol };
@@ -112,7 +154,7 @@ function metin(bulgular, ayarlar, gecenSaniye, fark) {
   satirlar.push(`# Denetim raporu`);
   satirlar.push('');
   satirlar.push(`Adres: ${ayarlar.adres}`);
-  satirlar.push(`Tarih: ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`);
+  satirlar.push(`Tarih: ${saatDamgasi()}`);
   satirlar.push(`Süre: ${Math.round(gecenSaniye)} saniye`);
   satirlar.push(`Bulgu: ${bulgular.length}`);
   satirlar.push(`Bölüm: ${(ayarlar.bolumler || []).join(', ')}`);
@@ -122,6 +164,11 @@ function metin(bulgular, ayarlar, gecenSaniye, fark) {
     satirlar.push(`## Geçen koşuya göre (${fark.dosya})`);
     satirlar.push('');
     satirlar.push(`Kapanan: ${fark.kapanan.length}, yeni: ${fark.yeni.length}.`);
+
+    if (fark.bakilmayan.length > 0) {
+      satirlar.push('');
+      satirlar.push(`Bu koşuda çalışmadığı için karşılaştırılmayan bölümler: ${fark.bakilmayan.join(', ')}.`);
+    }
     satirlar.push('');
 
     if (fark.yeni.length > 0) {
@@ -166,6 +213,13 @@ function metin(bulgular, ayarlar, gecenSaniye, fark) {
     satirlar.push(`## ${ad} (${liste.length})`);
     satirlar.push('');
 
+    // A long section read screen by screen is unreadable: the same broken rule
+    // appears under twenty headings and nobody counts. What a person wants
+    // first is which rule, and how much of the site it is on.
+    if (liste.length > 15) {
+      satirlar.push(...neyinKurali(liste, ayarlar));
+    }
+
     const ekranlar = new Map();
 
     for (const bulgu of liste) {
@@ -208,10 +262,57 @@ function metin(bulgular, ayarlar, gecenSaniye, fark) {
 
   satirlar.push('---');
   satirlar.push('');
-  satirlar.push('Bu rapor `denetim` aracıyla üretildi: rastgele tıklama (gremlins.js),');
-  satirlar.push('kötü ve aptal girdi, erişilebilirlik (axe-core) ve güvenlik taraması (OWASP ZAP).');
+  satirlar.push('Bu rapor `denetim` aracıyla üretildi: erişilebilirlik (axe-core, pa11y),');
+  satirlar.push('hız ve puanlar (Lighthouse), görüntü farkı (pixelmatch), aptal ve kötü niyetli');
+  satirlar.push('girdi, rastgele tıklama (gremlins.js), güvenlik (OWASP ZAP, Nuclei).');
 
   return satirlar.join('\n');
+}
+
+/** The same finding across the whole site, counted once per rule. */
+function neyinKurali(liste, ayarlar) {
+  const toplanan = new Map();
+
+  for (const bulgu of liste) {
+    const anahtar = bulgu.kural || bulgu.alan || bulgu.ne;
+
+    if (!toplanan.has(anahtar)) {
+      toplanan.set(anahtar, { kac: 0, ekranlar: new Set(), ornek: bulgu });
+    }
+
+    const girdi = toplanan.get(anahtar);
+
+    girdi.kac += 1;
+    girdi.ekranlar.add(kisaEkran(bulgu.ekran, ayarlar.adres));
+  }
+
+  const sirali = [...toplanan.entries()].sort((a, b) => b[1].kac - a[1].kac).slice(0, 15);
+  const satirlar = ['| Ne | Kaç ekranda | Kaç kez |', '|---|---|---|'];
+
+  for (const [anahtar, { kac, ekranlar, ornek }] of sirali) {
+    const anlat = ornek.kural ? `${anahtar}: ${ornek.ne.replace(/\s*\(\d+ yerde\)/, '')}` : anahtar;
+
+    satirlar.push(`| ${anlat.slice(0, 90)} | ${ekranlar.size} | ${kac} |`);
+  }
+
+  if (toplanan.size > 15) {
+    satirlar.push(`| ...ve ${toplanan.size - 15} çeşit daha | | |`);
+  }
+
+  satirlar.push('');
+  satirlar.push('Ekran ekran dökümü aşağıda.');
+  satirlar.push('');
+
+  return satirlar;
+}
+
+/** The time here, to the second, because two runs share a minute. */
+function saatDamgasi() {
+  const simdi = new Date();
+  const iki = (sayi) => String(sayi).padStart(2, '0');
+
+  return `${simdi.getFullYear()}-${iki(simdi.getMonth() + 1)}-${iki(simdi.getDate())} `
+    + `${iki(simdi.getHours())}:${iki(simdi.getMinutes())}:${iki(simdi.getSeconds())}`;
 }
 
 function sira(tur) {

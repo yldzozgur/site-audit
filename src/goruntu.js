@@ -15,6 +15,7 @@
 
 'use strict';
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { PNG } = require('pngjs');
@@ -24,7 +25,7 @@ const { git } = require('./tarayici');
 async function goruntuKarsilastir(page, adres, ayarlar) {
   const klasor = path.resolve(ayarlar.kok, ayarlar.goruntuKlasoru || 'denetim-goruntu');
 
-  fs.mkdirSync(klasor, { recursive: true });
+  kendinaSakla(klasor);
 
   if (!(await git(page, adres))) {
     return [{ ekran: adres, tur: 'acilmadi', ne: 'Ekran açılmadı.' }];
@@ -77,7 +78,31 @@ async function goruntuKarsilastir(page, adres, ayarlar) {
   }];
 }
 
-/** A file name a person can recognise, out of an address. */
+/**
+ * A folder the project will not accidentally publish.
+ *
+ * These are full page pictures of screens somebody had to sign in to see, so
+ * they carry real names, real addresses, real records. A project where
+ * somebody types `git add .` would commit them. The folder says on its own
+ * that it stays out.
+ */
+function kendinaSakla(klasor) {
+  fs.mkdirSync(klasor, { recursive: true });
+
+  const yol = path.join(klasor, '.gitignore');
+
+  if (!fs.existsSync(yol)) {
+    fs.writeFileSync(yol, '*\n');
+  }
+}
+
+/**
+ * A file name a person can recognise, out of an address.
+ *
+ * Two addresses can wear down to the same readable name once the punctuation
+ * is gone, and then one screen is compared against a picture of another. The
+ * short mark of the whole address keeps them apart.
+ */
 function adiniVer(adres, kok) {
   let yazi = adres;
 
@@ -87,7 +112,10 @@ function adiniVer(adres, kok) {
     yazi = adres;
   }
 
-  return yazi.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'ana';
+  const okunur = yazi.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 70) || 'ana';
+  const isaret = crypto.createHash('sha1').update(adres).digest('hex').slice(0, 8);
+
+  return `${okunur}-${isaret}`;
 }
 
 module.exports = { goruntuKarsilastir };

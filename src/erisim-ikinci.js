@@ -14,25 +14,57 @@
 'use strict';
 
 const pa11y = require('pa11y');
+const puppeteer = require('puppeteer');
 const { chromium } = require('playwright');
+
+let tarayici = null;
 
 /** Runs pa11y over one screen with the session the run already has. */
 async function ikinciGorus(page, adres, ayarlar) {
   let sonuc = null;
+  let sayfa = null;
 
   try {
+    // pa11y is given a page of our own rather than told to open its own. A
+    // cookie put in a header reaches the first request and nothing after it,
+    // so the stylesheets of a site that guards them come back refused and the
+    // screen is read without its own colours and layout: findings about
+    // contrast and structure that describe a page nobody will ever see.
+    if (!tarayici) {
+      tarayici = await puppeteer.launch({
+        executablePath: chromium.executablePath(),
+        args: ['--no-sandbox'],
+      });
+    }
+
+    sayfa = await tarayici.newPage();
+
+    const cerezler = await page.context().cookies(adres).catch(() => []);
+
+    if (cerezler.length > 0) {
+      await sayfa.setCookie(...cerezler.map((c) => ({
+        name: c.name,
+        value: c.value,
+        domain: c.domain,
+        path: c.path,
+        secure: c.secure,
+        httpOnly: c.httpOnly,
+      })));
+    }
+
     sonuc = await pa11y(adres, {
       standard: 'WCAG2AA',
       timeout: 45000,
-      headers: { Cookie: await cerezYazisi(page, adres) },
-      chromeLaunchConfig: {
-        executablePath: chromium.executablePath(),
-        args: ['--no-sandbox'],
-      },
+      browser: tarayici,
+      page: sayfa,
       log: { debug() {}, error() {}, info() {} },
     });
   } catch (hata) {
     return [{ ekran: adres, tur: 'eksik', ne: `pa11y çalışmadı: ${String(hata.message).slice(0, 110)}` }];
+  } finally {
+    if (sayfa) {
+      await sayfa.close().catch(() => {});
+    }
   }
 
   const bulgular = [];
@@ -63,18 +95,15 @@ async function ikinciGorus(page, adres, ayarlar) {
     });
   }
 
-  if (ayarlar.olaylar) {
-    ayarlar.olaylar.length = 0;
-  }
-
   return bulgular;
 }
 
-/** The run's cookies, written the way a request header wants them. */
-async function cerezYazisi(page, adres) {
-  const cerezler = await page.context().cookies(adres).catch(() => []);
-
-  return cerezler.map((c) => `${c.name}=${c.value}`).join('; ');
+/** Closes the second browser once the run has no more screens for it. */
+async function ikinciKapat() {
+  if (tarayici) {
+    await tarayici.close().catch(() => {});
+    tarayici = null;
+  }
 }
 
-module.exports = { ikinciGorus };
+module.exports = { ikinciGorus, ikinciKapat };

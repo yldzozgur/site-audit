@@ -15,6 +15,11 @@ const path = require('path');
 const VARSAYILAN = {
   // The address the walk starts at.
   adres: '',
+  // The address the site answers to from outside, for the two scanners that
+  // look at it the way a stranger would. A site served on localhost writes
+  // localhost into its own pages, and a scanner in a container following those
+  // links reaches itself, so a project behind a tunnel gives that address here.
+  disAdres: '',
   // How to sign in, if the screens need it.
   giris: null,
   // Screens to walk. Empty means: follow the links from the start address.
@@ -102,10 +107,18 @@ function ayarlariOku(nerede) {
   if (ayarlar.giris) {
     for (const alan of ['kullanici', 'sifre']) {
       const deger = ayarlar.giris[alan];
-      const bulunan = typeof deger === 'string' ? /^\$\{([A-Z0-9_]+)\}$/.exec(deger) : null;
 
-      if (!bulunan) {
+      if (typeof deger !== 'string' || !deger.includes('${')) {
         continue;
+      }
+
+      const bulunan = /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(deger);
+
+      // Anything else holding ${ is a mistake in the file, not a password. A
+      // typed name sent to the site as it stands would be a password in the
+      // site's own records of who failed to sign in.
+      if (!bulunan) {
+        throw new Error(`"${alan}" değeri ${'${ADI}'} biçiminde olmalı, başka bir şey yazılamaz: ${deger}`);
       }
 
       if (!process.env[bulunan[1]]) {

@@ -49,6 +49,15 @@ async function hizOlcumu(adres, ayarlar) {
       logLevel: 'silent',
       disableStorageReset: true,
       onlyCategories: bakilacak.map(([ad]) => ad),
+    }, {
+      extends: 'lighthouse:default',
+      settings: {
+        // A panel the office opens on a desk is not a phone on a bad signal,
+        // and measuring it as one produces a number nobody can act on.
+        formFactor: 'desktop',
+        screenEmulation: { disabled: true },
+        throttlingMethod: 'provided',
+      },
     });
   } catch (hata) {
     return [{ ekran: adres, tur: 'eksik', ne: `Lighthouse çalışmadı: ${String(hata.message).slice(0, 110)}` }];
@@ -84,6 +93,18 @@ async function hizOlcumu(adres, ayarlar) {
   }
 
   // One number the office understands: how long until the screen stops moving.
+  // Lighthouse follows redirects without saying so. A screen that answers the
+  // login page was not measured, and its score belongs to that page.
+  const varilan = sonuc.lhr.finalDisplayedUrl || sonuc.lhr.finalUrl || '';
+
+  if (varilan && ayrilmis(varilan) !== ayrilmis(adres)) {
+    return [{
+      ekran: adres,
+      tur: 'eksik',
+      ne: `Ölçüm bu ekranda yapılamadı, tarayıcı ${ayrilmis(varilan)} sayfasına gitti.`,
+    }];
+  }
+
   const bekleme = sonuc.lhr.audits && sonuc.lhr.audits.interactive;
 
   if (bekleme && typeof bekleme.numericValue === 'number' && bekleme.numericValue > 5000) {
@@ -96,6 +117,17 @@ async function hizOlcumu(adres, ayarlar) {
   }
 
   return bulgular;
+}
+
+/** An address without the parts that change on the way. */
+function ayrilmis(adres) {
+  try {
+    const okunan = new URL(adres);
+
+    return `${okunan.origin}${okunan.pathname}`;
+  } catch {
+    return adres;
+  }
 }
 
 module.exports = { hizOlcumu };

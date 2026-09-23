@@ -29,7 +29,7 @@ const { ekranlariBul } = require('./src/gezinti');
 const { aptalDenemesi } = require('./src/aptal');
 const { maymunSal } = require('./src/maymun');
 const { erisimDenemesi } = require('./src/erisim');
-const { ikinciGorus } = require('./src/erisim-ikinci');
+const { ikinciGorus, ikinciKapat } = require('./src/erisim-ikinci');
 const { hizOlcumu } = require('./src/hiz');
 const { goruntuKarsilastir } = require('./src/goruntu');
 const { kotuDenemesi } = require('./src/kotu');
@@ -94,10 +94,20 @@ async function calis() {
     return 1;
   }
 
-  const istenen = argumanlar.filter((a) => SIRA.some((b) => b.ad === a));
+  // A name nobody recognises used to be dropped in silence, so "denetim erism"
+  // quietly ran everything, including the parts that take minutes.
+  const adlar = argumanlar.filter((a) => !a.startsWith('-'));
+  const taninmayan = adlar.filter((a) => !SIRA.some((b) => b.ad === a));
 
-  if (istenen.length > 0) {
-    ayarlar.bolumler = istenen;
+  if (taninmayan.length > 0) {
+    console.error(`Bilinmeyen bölüm: ${taninmayan.join(', ')}`);
+    console.error(`Bölümler: ${SIRA.map((b) => b.ad).join(', ')}`);
+
+    return 1;
+  }
+
+  if (adlar.length > 0) {
+    ayarlar.bolumler = adlar;
   }
 
   ayarlar.pencere = argumanlar.includes('--pencere');
@@ -155,7 +165,15 @@ async function calis() {
 
           process.stdout.write(`   (${sira + 1}/${liste.length}) ${kisa}\n`);
 
-          const cikan = await ISLER[bolum.ad](tarayici, ekran, ayarlar);
+          // One screen that throws used to take the run with it, and with it
+          // every finding gathered so far. A screen that fails is one finding.
+          let cikan = [];
+
+          try {
+            cikan = await ISLER[bolum.ad](tarayici, ekran, ayarlar);
+          } catch (hata) {
+            cikan = [{ ekran, tur: 'eksik', ne: `${bolum.ad} bu ekranda yarıda kaldı: ${String(hata.message).slice(0, 110)}` }];
+          }
 
           // A screen that will not open makes every later finding about it a
           // guess, so it is dropped from the rest of the run and said out loud.
@@ -175,8 +193,10 @@ async function calis() {
     console.error(`Gezinti yarıda kaldı: ${hata.message}`);
     bulgular.push({ ekran: ayarlar.adres, tur: 'eksik', ne: `Gezinti yarıda kaldı: ${hata.message}` });
   } finally {
+    await ikinciKapat();
+
     if (tarayici) {
-      await tarayici.browser.close().catch(() => {});
+      await tarayici.kapat();
     }
   }
 
@@ -190,7 +210,7 @@ async function calis() {
     bulgular.push(...cikan);
   }
 
-  const fark = onceki ? farkiSoyle(onceki, bulgular) : null;
+  const fark = onceki ? farkiSoyle(onceki, bulgular, ayarlar.bolumler) : null;
   const { mdYol } = raporYaz(bulgular, ayarlar, (Date.now() - basladi) / 1000, fark);
 
   console.log('');
