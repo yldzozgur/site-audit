@@ -20,7 +20,7 @@ npx playwright install chromium
 npm link          # makes the "site-audit" command work in any folder
 ```
 
-The security scan (the `security` section) also needs Docker. The other
+The security sections (`security`, `known`) also need Docker. The other
 sections run without it.
 
 ## Usage
@@ -30,9 +30,12 @@ reads the file in the folder it is run from.
 
 ```
 site-audit example > site-audit.json    write an example config file
-site-audit                              run every section
+site-audit                              run every section in order
 site-audit careless accessibility       run only the sections named
+site-audit monkey                       the section that touches data, only runs by name
+site-audit --compare                    what closed and what is new since the last run
 site-audit --headed                     open the browser where you can see it
+site-audit record <address>             record your own clicks as a test
 site-audit --help                       short help
 ```
 
@@ -40,19 +43,54 @@ The report is written as markdown and json into the `audit-report/` folder next
 to `site-audit.json`. The markdown is for reading, the json is for handing to
 another tool.
 
-## Sections
+## Sections and the order they run in
 
-| Section | What it does | What it looks for |
-|---|---|---|
-| `careless` | Types twelve values into every box: single letter, digits only, negative number, zero, twelve digit number, 300 characters, spaces, script tag, tag with an event handler, database injection, emoji, line break | Whether the screen said anything |
-| `monkey` | Clicks, types and scrolls at random with gremlins.js | Script errors, requests that return 500, dialogs that will not close |
-| `accessibility` | Applies the axe-core rules (wcag2a, wcag2aa, best-practice) | Accessibility, and boxes with no name |
-| `security` | Passive security scan with OWASP ZAP (Docker) | Missing headers, exposed information |
+The order is fixed. Whatever order you write them in, the tool runs them in its
+own.
+
+| # | Section | What it does | Touches data |
+|---|---|---|---|
+| 1 | `accessibility` | axe-core rules (wcag2a, wcag2aa, best-practice) | no |
+| 2 | `accessibility2` | second opinion from pa11y (HTML CodeSniffer) | no |
+| 3 | `speed` | Lighthouse: speed and best practices scores | no |
+| 4 | `visual` | comparison with the last run's screenshot | no |
+| 5 | `careless` | types twelve bad values into every box | no, never submits a form |
+| 6 | `monkey` | clicks, types and scrolls at random with gremlins.js | **yes** |
+| 7 | `security` | passive security scan with OWASP ZAP | no |
+| 8 | `known` | known hole templates with Nuclei | no |
+
+The reason for the order is not tidiness. `monkey` changes the data the site
+holds, so every section that reads the site as the office left it has to have
+finished before it. The two security scans come last because they take minutes,
+not seconds.
+
+`monkey` does not run on its own. It has to be asked for by name
+(`site-audit monkey`), because what a monkey did to real data can only be found
+out by going back to a backup.
 
 The `careless` section never submits a form. It types the values into the box,
 looks at whether the screen objects, and puts the old value back. What gets
 written on save is the job of the project's own tests; they know what should
 have been written.
+
+If a screen does not open at all, the tool skips it in the remaining sections
+and says at the end how many did not open. Any other finding about a screen
+that will not open would be a guess anyway.
+
+## How to use it
+
+Do not fix section by section. One run, one report, then sort:
+
+1. Run everything with `site-audit` and get one report.
+2. Split the findings in three: fix now (data loss, data leak, wrong number,
+   permissions), write down as open work, never do.
+3. Fix only the first bucket.
+4. Run again with `site-audit --compare`. The report says what closed and what
+   is new since the last run.
+
+The reason: axe, pa11y and `careless` each report the same box separately. Fix
+tool by tool and you fix the same thing three times. What matters is also only
+clear once the whole of it can be seen.
 
 ## Not touching data
 
@@ -98,7 +136,8 @@ still a good idea to put `site-audit.json` in the project's `.gitignore`.
   "screens": ["/panel/students", "/panel/add-student"],
   "depth": 1,
   "neverOpen": ["logout", "action=delete"],
-  "sections": ["careless", "monkey", "accessibility", "security"],
+  "sections": ["accessibility", "accessibility2", "speed", "visual", "careless", "security", "known"],
+  "speedMax": 3,
   "monkeyDuration": 8000,
   "report": "audit-report"
 }
@@ -109,5 +148,12 @@ as far as `depth` and walks the screens it finds.
 
 ## Tools used
 
-Playwright (browser), axe-core (accessibility), gremlins.js (random clicking),
-OWASP ZAP (security). Each comes with its own licence.
+Playwright (browser and click recording), axe-core and pa11y (accessibility),
+Lighthouse (speed and scores), pixelmatch (visual difference), gremlins.js
+(random clicking), OWASP ZAP and Nuclei (security). Each comes with its own
+licence.
+
+The visual comparison is done inside the tool with pixelmatch rather than with
+BackstopJS. BackstopJS brings its own config file and its own browser, so it
+would do the same walk a second time; here the comparison uses a picture of the
+page that is already open.

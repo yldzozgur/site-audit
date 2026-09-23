@@ -15,26 +15,83 @@ const path = require('path');
 /** What each kind of finding means, and how heavy it is. */
 const SEVERITY = {
   'security-high': [1, 'Security: high'],
+  'known-high': [1, 'Known hole: high'],
   'monkey-script': [2, 'Script error under random clicking'],
   'monkey-request': [2, 'Server error under random clicking'],
   script: [2, 'Script error on the screen'],
   request: [2, 'Server error'],
   console: [3, 'Error in the browser console'],
   'security-low': [3, 'Security: low'],
+  'known-low': [3, 'Known hole: low'],
   'accessibility-critical': [3, 'Accessibility: critical'],
   'accessibility-serious': [4, 'Accessibility: serious'],
   'unnamed-box': [4, 'Box with no name'],
+  'visual-changed': [4, 'Screen differs from the last run'],
   'no-warning': [5, 'No warning about a bad value'],
+  'score-low': [5, 'Score below what is expected'],
+  'accessibility-second': [6, 'Accessibility: second opinion (pa11y)'],
   'accessibility-moderate': [6, 'Accessibility: moderate'],
   'accessibility-minor': [7, 'Accessibility: minor'],
   dialog: [7, 'Browser dialog'],
+  score: [8, 'Scores'],
+  'accessibility-failed': [8, 'Section that could not run'],
   unopened: [2, 'Screen did not open'],
   unavailable: [8, 'Section that could not run'],
   note: [9, 'Note'],
 };
 
+/** What a finding is, for the purpose of saying it is the same one as last time. */
+function identity(finding) {
+  // A score drifts by a point between two runs of the same unchanged screen.
+  // Counting that as one finding closed and one opened would make the
+  // comparison useless, so a score is known by what it measures, not its value.
+  const text = finding.type === 'score' ? '' : finding.detail;
+
+  return [finding.type, finding.screen, finding.field || '', finding.rule || '', text].join('|');
+}
+
+/** The findings of the newest report already in the folder, or nothing. */
+function previousReport(settings) {
+  const folder = path.resolve(settings.root, settings.report);
+
+  if (!fs.existsSync(folder)) {
+    return null;
+  }
+
+  const files = fs.readdirSync(folder).filter((d) => d.endsWith('.json')).sort();
+
+  if (files.length === 0) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(folder, files[files.length - 1]), 'utf8'));
+
+    return { file: files[files.length - 1], findings: parsed.findings || [] };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What closed and what is new since the run before.
+ *
+ * On the second round of fixing, the number of findings tells nobody anything:
+ * twelve closed and two opened also reads as ten fewer. Both lists are said.
+ */
+function compareRuns(previous, current) {
+  const previousFindings = new Map(previous.findings.map((b) => [identity(b), b]));
+  const currentFindings = new Map(current.map((b) => [identity(b), b]));
+
+  return {
+    file: previous.file,
+    closed: [...previousFindings.entries()].filter(([k]) => !currentFindings.has(k)).map(([, b]) => b),
+    opened: [...currentFindings.entries()].filter(([k]) => !previousFindings.has(k)).map(([, b]) => b),
+  };
+}
+
 /** Writes the report next to the project and says where it went. */
-function writeReport(findings, settings, elapsedSeconds) {
+function writeReport(findings, settings, elapsedSeconds, diff = null) {
   const folder = path.resolve(settings.root, settings.report);
 
   fs.mkdirSync(folder, { recursive: true });
@@ -44,12 +101,12 @@ function writeReport(findings, settings, elapsedSeconds) {
   const jsonPath = path.join(folder, `audit-${stamp}.json`);
 
   fs.writeFileSync(jsonPath, JSON.stringify({ address: settings.address, findings }, null, 1));
-  fs.writeFileSync(mdPath, render(findings, settings, elapsedSeconds));
+  fs.writeFileSync(mdPath, render(findings, settings, elapsedSeconds, diff));
 
   return { mdPath, jsonPath };
 }
 
-function render(findings, settings, elapsedSeconds) {
+function render(findings, settings, elapsedSeconds, diff) {
   const lines = [];
 
   lines.push(`# Audit report`);
@@ -58,7 +115,29 @@ function render(findings, settings, elapsedSeconds) {
   lines.push(`Date: ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`);
   lines.push(`Duration: ${Math.round(elapsedSeconds)} seconds`);
   lines.push(`Findings: ${findings.length}`);
+  lines.push(`Sections: ${(settings.sections || []).join(', ')}`);
   lines.push('');
+
+  if (diff) {
+    lines.push(`## Compared with the last run (${diff.file})`);
+    lines.push('');
+    lines.push(`Closed: ${diff.closed.length}, new: ${diff.opened.length}.`);
+    lines.push('');
+
+    if (diff.opened.length > 0) {
+      lines.push('New ones:');
+
+      for (const finding of diff.opened.slice(0, 25)) {
+        lines.push(`- ${shortScreen(finding.screen, settings.address)}: ${finding.detail}`);
+      }
+
+      if (diff.opened.length > 25) {
+        lines.push(`- ...and ${diff.opened.length - 25} more.`);
+      }
+
+      lines.push('');
+    }
+  }
 
   const groups = new Map();
 
@@ -147,4 +226,4 @@ function shortScreen(address, root) {
   }
 }
 
-module.exports = { writeReport };
+module.exports = { writeReport, previousReport, compareRuns };

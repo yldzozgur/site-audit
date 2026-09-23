@@ -1,0 +1,93 @@
+/**
+ * What the screen looked like last time, beside what it looks like now.
+ *
+ * Nothing here knows what a screen should look like. It knows what it looked
+ * like on the run before, which is the question actually worth asking after a
+ * change: did anything move that nobody meant to move. A stylesheet loaded in
+ * the wrong order, a column that now wraps, a button pushed under the fold,
+ * none of these fail a test and all of them reach the office as "it looks
+ * broken".
+ *
+ * The first run has nothing to compare against, so it takes the reference and
+ * says so. From the second run on, the difference is measured and written as a
+ * picture with the changed pixels marked.
+ */
+
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const { PNG } = require('pngjs');
+const { goTo } = require('./browser');
+
+/** Takes this run's picture of one screen and compares it with the last one. */
+async function compareVisual(page, address, settings) {
+  const folder = path.resolve(settings.root, settings.visualFolder || 'audit-visual');
+
+  fs.mkdirSync(folder, { recursive: true });
+
+  if (!(await goTo(page, address))) {
+    return [{ screen: address, type: 'unopened', detail: 'The screen did not open.' }];
+  }
+
+  const name = nameFor(address, settings.address);
+  const previousPath = path.join(folder, `${name}.png`);
+  const screenshot = await page.screenshot({ fullPage: true });
+
+  if (!fs.existsSync(previousPath)) {
+    fs.writeFileSync(previousPath, screenshot);
+
+    return [{ screen: address, type: 'note', detail: 'The first picture was taken to compare against, so there is no comparison in this run.' }];
+  }
+
+  const { default: pixelmatch } = await import('pixelmatch');
+
+  const previous = PNG.sync.read(fs.readFileSync(previousPath));
+  const current = PNG.sync.read(screenshot);
+
+  if (previous.width !== current.width || previous.height !== current.height) {
+    fs.writeFileSync(previousPath, screenshot);
+
+    return [{
+      screen: address,
+      type: 'visual-changed',
+      detail: `The size of the screen changed: ${previous.width}x${previous.height} before, ${current.width}x${current.height} now.`,
+    }];
+  }
+
+  const diff = new PNG({ width: previous.width, height: previous.height });
+  const changed = pixelmatch(previous.data, current.data, diff.data, previous.width, previous.height, { threshold: 0.12 });
+  const ratio = changed / (previous.width * previous.height);
+
+  // A cursor blinking and a clock ticking move pixels too. Below a thousandth
+  // of the screen nobody would call it a change.
+  if (ratio < 0.001) {
+    return [];
+  }
+
+  const diffPath = path.join(folder, `${name}-diff.png`);
+
+  fs.writeFileSync(diffPath, PNG.sync.write(diff));
+  fs.writeFileSync(previousPath, screenshot);
+
+  return [{
+    screen: address,
+    type: 'visual-changed',
+    detail: `The screen is ${(ratio * 100).toFixed(1)} per cent different from the last run. Diff picture: ${path.basename(diffPath)}`,
+  }];
+}
+
+/** A file name a person can recognise, out of an address. */
+function nameFor(address, root) {
+  let text = address;
+
+  try {
+    text = address.replace(new URL(root).origin, '');
+  } catch {
+    text = address;
+  }
+
+  return text.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'home';
+}
+
+module.exports = { compareVisual };

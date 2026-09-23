@@ -25,13 +25,42 @@ const DEFAULTS = {
   neverOpen: [],
   // Words on buttons this run must not press, whatever the screen calls them.
   neverPress: ['delete', 'remove', 'erase', 'discard', 'logout', 'log out', 'sign out'],
-  // Which parts to run.
-  sections: ['careless', 'monkey', 'accessibility', 'security'],
+  // Which parts to run. The order they are written here is not the order they
+  // run in; that is fixed, in ORDER below.
+  sections: ['accessibility', 'accessibility2', 'speed', 'visual', 'careless', 'security', 'known'],
   // How long a monkey run lasts on one screen, in milliseconds.
   monkeyDuration: 8000,
+  // Measuring speed costs about fifteen seconds a screen, so only the first
+  // few are measured unless the project says otherwise.
+  speedMax: 3,
+  // How many minutes the security scans may take.
+  securityMinutes: 5,
+  knownMinutes: 8,
+  // Where last run's pictures are kept.
+  visualFolder: 'audit-visual',
   // Where the report is written.
   report: 'audit-report',
 };
+
+/**
+ * The order the parts run in, and what each one is allowed to touch.
+ *
+ * It goes from the parts that only look, through the ones that type without
+ * sending, to the one that presses things. The reason is not tidiness: the
+ * monkey changes what the site holds, so everything that reads the site as the
+ * office left it has to have finished before it starts. The two security scans
+ * come last because they take minutes rather than seconds.
+ */
+const ORDER = [
+  { name: 'accessibility', scope: 'screen', description: 'Accessibility (axe-core)' },
+  { name: 'accessibility2', scope: 'screen', description: 'Accessibility, second opinion (pa11y)' },
+  { name: 'speed', scope: 'screen', description: 'Speed and scores (Lighthouse)' },
+  { name: 'visual', scope: 'screen', description: 'Visual difference from the last run' },
+  { name: 'careless', scope: 'screen', description: 'Careless and malicious input' },
+  { name: 'monkey', scope: 'screen', description: 'Random clicking (gremlins.js), TOUCHES DATA' },
+  { name: 'security', scope: 'site', description: 'Security scan (OWASP ZAP)' },
+  { name: 'known', scope: 'site', description: 'Known holes (Nuclei)' },
+];
 
 /**
  * Reads the file, fills in what it does not say, and refuses what cannot work.
@@ -90,4 +119,4 @@ function readSettings(where) {
   return settings;
 }
 
-module.exports = { readSettings, DEFAULTS };
+module.exports = { readSettings, DEFAULTS, ORDER };

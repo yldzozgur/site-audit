@@ -8,33 +8,40 @@
  *   site-audit example > site-audit.json   write a config to start from
  *   site-audit                             run every part against site-audit.json here
  *   site-audit careless accessibility      run only the parts named
+ *   site-audit monkey                      the part that touches data, asked for by name
  *   site-audit --headed                    run with the browser window showing
+ *   site-audit --compare                   say what closed and what is new since last run
+ *   site-audit record <address>            record your own clicks as a Playwright test
  *
  * Nothing here is clever. Its whole value is that it is the same walk every
- * time, on every screen, and that it says out loud where the screen said
- * nothing.
+ * time, on every screen, in the same order, and that it says out loud where
+ * the screen said nothing.
  */
 
 'use strict';
 
-const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
 
-const { readSettings, DEFAULTS } = require('./src/settings');
+const { readSettings, DEFAULTS, ORDER } = require('./src/settings');
 const { openBrowser } = require('./src/browser');
 const { findScreens } = require('./src/crawl');
 const { carelessCheck } = require('./src/careless');
 const { releaseMonkey } = require('./src/monkey');
 const { accessibilityCheck } = require('./src/accessibility');
+const { secondOpinion } = require('./src/accessibility-second');
+const { measureSpeed } = require('./src/speed');
+const { compareVisual } = require('./src/visual');
 const { securityCheck } = require('./src/security');
-const { writeReport } = require('./src/report');
+const { knownHoles } = require('./src/known');
+const { writeReport, previousReport, compareRuns } = require('./src/report');
 
 const EXAMPLE = {
   address: 'http://localhost:8080/panel',
   login: {
     address: 'http://localhost:8080/login',
     username: 'admin',
-    password: 'PASSWORD',
+    password: '${AUDIT_PASSWORD}',
     usernameField: '#user_login',
     passwordField: '#user_pass',
     button: '#wp-submit',
@@ -42,9 +49,20 @@ const EXAMPLE = {
   },
   screens: ['/panel/students', '/panel/add-student'],
   neverOpen: ['logout', 'action=delete'],
-  sections: ['careless', 'monkey', 'accessibility', 'security'],
+  sections: DEFAULTS.sections,
+  speedMax: 3,
   monkeyDuration: 8000,
   report: 'audit-report',
+};
+
+/** What each part is, when the run reaches it. */
+const RUNNERS = {
+  accessibility: (t, screen, settings) => accessibilityCheck(t.page, screen, settings),
+  accessibility2: (t, screen, settings) => secondOpinion(t.page, screen, settings),
+  speed: (t, screen, settings) => measureSpeed(screen, settings),
+  visual: (t, screen, settings) => compareVisual(t.page, screen, settings),
+  careless: (t, screen, settings) => carelessCheck(t.page, screen, settings),
+  monkey: (t, screen, settings) => releaseMonkey(t.page, screen, settings),
 };
 
 async function run() {
@@ -62,6 +80,10 @@ async function run() {
     return 0;
   }
 
+  if (args[0] === 'record') {
+    return record(args[1]);
+  }
+
   let settings;
 
   try {
@@ -72,7 +94,7 @@ async function run() {
     return 1;
   }
 
-  const requested = args.filter((a) => DEFAULTS.sections.includes(a));
+  const requested = args.filter((a) => ORDER.some((b) => b.name === a));
 
   if (requested.length > 0) {
     settings.sections = requested;
@@ -81,36 +103,72 @@ async function run() {
   settings.headed = args.includes('--headed');
   settings.events = [];
 
+  const compare = args.includes('--compare');
+  const previous = compare ? previousReport(settings) : null;
+
+  // Whatever order the project wrote its parts in, they run in ours: the ones
+  // that only look before the one that presses things.
+  const selected = ORDER.filter((section) => settings.sections.includes(section.name));
+
+  if (selected.length === 0) {
+    console.error('No section to run. Sections: ' + ORDER.map((b) => b.name).join(', '));
+
+    return 1;
+  }
+
   const startedAt = Date.now();
   const findings = [];
 
   console.log(`Audit starting: ${settings.address}`);
+  console.log(`Order: ${selected.map((b) => b.name).join(' > ')}`);
+
+  if (selected.some((b) => b.name === 'monkey')) {
+    console.log('Careful: the monkey section sends forms and touches data. Have a backup first.');
+  }
 
   let browser = null;
+  const unopenedScreens = new Set();
 
   try {
-    browser = await openBrowser(settings);
-    settings.events = browser.events;
+    if (selected.some((b) => b.scope === 'screen')) {
+      browser = await openBrowser(settings);
+      settings.events = browser.events;
 
-    const screens = await findScreens(browser.page, settings);
+      const screens = await findScreens(browser.page, settings);
 
-    console.log(`${screens.length} screen(s) to walk.`);
+      console.log(`${screens.length} screen(s) to walk.`);
 
-    for (const [index, screen] of screens.entries()) {
-      const shortName = screen.replace(/^https?:\/\/[^/]+/, '') || '/';
+      for (const section of selected.filter((b) => b.scope === 'screen')) {
+        console.log('');
+        console.log(`== ${section.description}`);
 
-      console.log(`(${index + 1}/${screens.length}) ${shortName}`);
+        const sectionFindings = [];
+        // Speed is the slow one, so it stops after the first few screens.
+        const list = section.name === 'speed' ? screens.slice(0, settings.speedMax) : screens;
 
-      if (settings.sections.includes('careless')) {
-        findings.push(...await carelessCheck(browser.page, screen, settings));
-      }
+        for (const [index, screen] of list.entries()) {
+          if (unopenedScreens.has(screen)) {
+            continue;
+          }
 
-      if (settings.sections.includes('accessibility')) {
-        findings.push(...await accessibilityCheck(browser.page, screen));
-      }
+          const shortName = screen.replace(/^https?:\/\/[^/]+/, '') || '/';
 
-      if (settings.sections.includes('monkey')) {
-        findings.push(...await releaseMonkey(browser.page, screen, settings));
+          process.stdout.write(`   (${index + 1}/${list.length}) ${shortName}\n`);
+
+          const results = await RUNNERS[section.name](browser, screen, settings);
+
+          // A screen that will not open makes every later finding about it a
+          // guess, so it is dropped from the rest of the run and said out loud.
+          if (results.some((b) => b.type === 'unopened')) {
+            unopenedScreens.add(screen);
+            console.log(`   ! ${shortName} did not open and will be skipped in the remaining sections.`);
+          }
+
+          sectionFindings.push(...results);
+        }
+
+        console.log(`   ${sectionFindings.length} finding(s).`);
+        findings.push(...sectionFindings);
       }
     }
   } catch (error) {
@@ -122,17 +180,48 @@ async function run() {
     }
   }
 
-  if (settings.sections.includes('security')) {
-    console.log('The security scan (OWASP ZAP) is running, this can take a few minutes.');
-    findings.push(...securityCheck(settings));
+  for (const section of selected.filter((b) => b.scope === 'site')) {
+    console.log('');
+    console.log(`== ${section.description} (this can take minutes)`);
+
+    const results = section.name === 'security' ? securityCheck(settings) : knownHoles(settings);
+
+    console.log(`   ${results.length} finding(s).`);
+    findings.push(...results);
   }
 
-  const { mdPath } = writeReport(findings, settings, (Date.now() - startedAt) / 1000);
+  const diff = previous ? compareRuns(previous, findings) : null;
+  const { mdPath } = writeReport(findings, settings, (Date.now() - startedAt) / 1000, diff);
 
   console.log('');
+
+  if (diff) {
+    console.log(`Compared with the last run: ${diff.closed.length} closed, ${diff.opened.length} new.`);
+  }
+
+  if (unopenedScreens.size > 0) {
+    console.log(`Screens that did not open: ${unopenedScreens.size}. Fix these first.`);
+  }
+
   console.log(`${findings.length} finding(s). Report: ${path.relative(process.cwd(), mdPath)}`);
 
   return 0;
+}
+
+/** Hands the keyboard over: your own clicks, written out as a test. */
+function record(address) {
+  if (!address) {
+    console.error('An address is needed: site-audit record https://site/screen');
+
+    return 1;
+  }
+
+  const child = spawnSync('npx', ['playwright', 'codegen', address], {
+    stdio: 'inherit',
+    cwd: __dirname,
+  });
+
+  return child.status === 0 ? 0 : 1;
 }
 
 function help() {
@@ -140,15 +229,16 @@ function help() {
     'site-audit: tries a site from end to end, like a careless user and a malicious one.',
     '',
     '  site-audit example > site-audit.json   write an example config file',
-    '  site-audit                             run every section',
+    '  site-audit                             run every section in order',
     '  site-audit careless accessibility      run only the sections named',
+    '  site-audit --compare                   what closed and what is new since the last run',
     '  site-audit --headed                    open the browser where you can see it',
+    '  site-audit record <address>            record your own clicks as a test',
     '',
-    'Sections:',
-    '  careless       types silly and malicious values into every box and looks for a warning',
-    '  monkey         clicks and types at random (gremlins.js), looks for script and server errors',
-    '  accessibility  applies the accessibility and usability rules (axe-core)',
-    '  security       runs a security scan with OWASP ZAP (needs Docker)',
+    'Sections, in the order they run:',
+    ...ORDER.map((b) => `  ${b.name.padEnd(15)} ${b.description}`),
+    '',
+    'monkey touches data, so it never runs on its own and has to be asked for by name.',
   ].join('\n');
 }
 
