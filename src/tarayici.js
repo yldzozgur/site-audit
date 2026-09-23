@@ -1,0 +1,101 @@
+/**
+ * The browser the whole run shares, and the way in.
+ *
+ * One browser, one signed in window: every part of the run works on the same
+ * screens the office would see, in the same order, so a finding can be traced
+ * back to a page rather than to a fresh session nobody has.
+ */
+
+'use strict';
+
+const { chromium } = require('playwright');
+
+/** Opens the browser and signs in if the project said how. */
+async function tarayiciAc(ayarlar) {
+  const browser = await chromium.launch({ headless: ayarlar.pencere !== true });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const page = await context.newPage();
+
+  page.setDefaultTimeout(45000);
+  page.setDefaultNavigationTimeout(45000);
+
+  const olaylar = [];
+
+  page.on('pageerror', (hata) => olaylar.push({ tur: 'betik', ne: String(hata).slice(0, 160) }));
+  page.on('dialog', async (kutu) => {
+    olaylar.push({ tur: 'kutu', ne: kutu.message().slice(0, 120) });
+    await kutu.dismiss().catch(() => {});
+  });
+  page.on('response', (cevap) => {
+    if (cevap.status() >= 400 && !cevap.url().includes('favicon')) {
+      olaylar.push({ tur: 'istek', ne: `${cevap.status()} ${kisalt(cevap.url())}` });
+    }
+  });
+  page.on('console', (satir) => {
+    if (satir.type() === 'error') olaylar.push({ tur: 'konsol', ne: satir.text().slice(0, 160) });
+  });
+
+  if (ayarlar.giris) {
+    await girisYap(page, ayarlar);
+  }
+
+  return { browser, context, page, olaylar };
+}
+
+/** Signs in the way the project described, and says so if it did not work. */
+async function girisYap(page, ayarlar) {
+  const { giris } = ayarlar;
+
+  await git(page, giris.adres);
+
+  await page.fill(giris.kullaniciKutusu || '#user_login', giris.kullanici);
+
+  if (giris.sifre) {
+    await page.fill(giris.sifreKutusu || '#user_pass', giris.sifre);
+  }
+
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: 'domcontentloaded' }).catch(() => {}),
+    page.click(giris.dugme || '#wp-submit'),
+  ]);
+  await page.waitForTimeout(1500);
+
+  if (giris.isaret && !(await page.locator(giris.isaret).count())) {
+    throw new Error(`Giriş yapılamadı: "${giris.isaret}" ekranda yok. Kullanıcı adı ve şifreyi kontrol edin.`);
+  }
+}
+
+/** Opens an address, and tries again when the network drops one request. */
+async function git(page, adres) {
+  for (let deneme = 1; deneme <= 3; deneme += 1) {
+    try {
+      await page.goto(adres, { waitUntil: 'domcontentloaded' });
+      await page.waitForTimeout(1200);
+
+      return true;
+    } catch (hata) {
+      if (deneme === 3) {
+        return false;
+      }
+
+      await page.waitForTimeout(2500);
+    }
+  }
+
+  return false;
+}
+
+/** Everything the page complained about since it was last asked. */
+function olaylariAl(olaylar) {
+  const alinan = olaylar.slice();
+
+  olaylar.length = 0;
+
+  return alinan;
+}
+
+function kisalt(adres) {
+  return String(adres).replace(/^https?:\/\/[^/]+/, '').slice(0, 70);
+}
+
+module.exports = { tarayiciAc, git, olaylariAl };
