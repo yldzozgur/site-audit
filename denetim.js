@@ -55,6 +55,13 @@ const ORNEK = {
   rapor: 'denetim-raporu',
 };
 
+/**
+ * Findings that mean the run could not look, rather than that it looked and
+ * found something. A screen one of these lands on is not compared with the
+ * same screen from another run: nothing was seen there to compare.
+ */
+const BAKILAMADI = ['eksik', 'acilmadi', 'erisim-calismadi'];
+
 /** What each part is, when the run reaches it. */
 const ISLER = {
   erisim: (t, ekran, ayarlar) => erisimDenemesi(t.page, ekran, ayarlar),
@@ -187,7 +194,7 @@ async function calis() {
           // What a part did on a screen is recorded, so a later run knows
           // whether something missing today was fixed or simply never looked
           // at. A part that fell over is not a part that found nothing.
-          if (cikan.some((b) => b.tur === 'eksik' || b.tur === 'acilmadi')) {
+          if (cikan.some((b) => BAKILAMADI.includes(b.tur))) {
             bakilmadi.push(`${bolum.ad}|${ekran}`);
           } else {
             bakildi.push(`${bolum.ad}|${ekran}`);
@@ -217,7 +224,7 @@ async function calis() {
 
     const cikan = (bolum.ad === 'kotu' ? kotuDenemesi : bilinenAciklar)(ayarlar);
 
-    if (cikan.some((b) => b.tur === 'eksik')) {
+    if (cikan.some((b) => BAKILAMADI.includes(b.tur))) {
       bakilmadi.push(`${bolum.ad}|site`);
     } else {
       bakildi.push(`${bolum.ad}|site`);

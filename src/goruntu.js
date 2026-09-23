@@ -52,6 +52,7 @@ async function goruntuKarsilastir(page, adres, ayarlar) {
     return [{
       ekran: adres,
       tur: 'goruntu-degisti',
+      kural: 'boyut',
       ne: `Ekranın boyu değişti: ${eski.width}x${eski.height} iken ${simdi.width}x${simdi.height} oldu.`,
     }];
   }
@@ -74,6 +75,7 @@ async function goruntuKarsilastir(page, adres, ayarlar) {
   return [{
     ekran: adres,
     tur: 'goruntu-degisti',
+    kural: 'oran',
     ne: `Ekranın yüzde ${(oran * 100).toFixed(1)} kadarı geçen koşudan farklı. Fark resmi: ${path.basename(farkYol)}`,
   }];
 }
