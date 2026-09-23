@@ -39,7 +39,7 @@ function outsideAddress(settings) {
   try {
     const parsed = new URL(settings.address);
 
-    if (['localhost', '127.0.0.1', '0.0.0.0', '::1'].includes(parsed.hostname.toLowerCase())) {
+    if (['localhost', '127.0.0.1', '0.0.0.0', '[::1]'].includes(parsed.hostname.toLowerCase())) {
       parsed.hostname = 'host.docker.internal';
     }
 

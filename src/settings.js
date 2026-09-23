@@ -117,17 +117,22 @@ function readSettings(where) {
     for (const field of ['username', 'password']) {
       const value = settings.login[field];
 
-      if (typeof value !== 'string' || !value.includes('$')) {
+      if (typeof value !== 'string') {
         continue;
       }
 
       const found = /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(value);
 
-      // Anything else holding ${ is a mistake in the file, not a password. A
-      // typed name sent to the site as it stands would be a password in the
-      // site's own records of who failed to sign in.
       if (!found) {
-        throw new Error(`"${field}" contains a $. If an environment variable is meant, write it as ${'${NAME}'}.`);
+        // A password may hold a dollar and most do not mean anything by it.
+        // What is refused is the shape somebody meant as a variable and got
+        // slightly wrong, because sent as it stands it becomes a password in
+        // the site's own record of who failed to sign in.
+        if (/^\$[A-Za-z_][A-Za-z0-9_]*$/.test(value) || /\$\{/.test(value)) {
+          throw new Error(`"${field}" is written like an environment variable but in the wrong form. The right form: ${'${NAME}'}`);
+        }
+
+        continue;
       }
 
       if (!process.env[found[1]]) {

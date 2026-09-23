@@ -97,7 +97,7 @@ async function measureSpeed(address, settings) {
   // login page was not measured, and its score belongs to that page.
   const reached = result.lhr.finalDisplayedUrl || result.lhr.finalUrl || '';
 
-  if (reached && normalized(reached) !== normalized(address)) {
+  if (reached && !sameScreen(address, reached)) {
     return [{
       screen: address,
       type: 'unavailable',
@@ -117,6 +117,35 @@ async function measureSpeed(address, settings) {
   }
 
   return findings;
+}
+
+/**
+ * Whether the browser ended up on the screen it was sent to.
+ *
+ * Not the same address: a screen that saves something and comes back adds a
+ * word of its own to the end, and that is the same screen. What matters is
+ * that the path is the same and that nothing asked for was dropped or
+ * changed on the way, which is what a redirect to a login page does.
+ */
+function sameScreen(requested, reached) {
+  try {
+    const a = new URL(requested);
+    const b = new URL(reached);
+
+    if (`${a.origin}${a.pathname.replace(/\/+$/, '')}` !== `${b.origin}${b.pathname.replace(/\/+$/, '')}`) {
+      return false;
+    }
+
+    for (const [name, value] of a.searchParams) {
+      if (b.searchParams.get(name) !== value) {
+        return false;
+      }
+    }
+
+    return true;
+  } catch {
+    return normalized(requested) === normalized(reached);
+  }
 }
 
 /**

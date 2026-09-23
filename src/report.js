@@ -40,6 +40,19 @@ const SEVERITY = {
   note: [9, 'Note'],
 };
 
+/**
+ * Findings whose words carry a measurement rather than a fact.
+ *
+ * A score of 63 is 64 the next time, a screen 2.3 per cent different is 2.4,
+ * and neither is a different finding. For these the words are left out of what
+ * makes a finding itself; what it is about is in the type, the screen and the
+ * field.
+ */
+const MEASUREMENTS = new Set(['score', 'score-low', 'visual-changed']);
+
+/** Findings that say something happened rather than that something is wrong. */
+const INFORMATIONAL = new Set(['note']);
+
 /** What a finding is, for the purpose of saying it is the same one as last time. */
 function identity(finding) {
   // A score drifts by a point between two runs of the same unchanged screen.
@@ -49,7 +62,7 @@ function identity(finding) {
   // a row is added to a table. Those two numbers are dropped, and no others:
   // blanking every digit would make three bad values typed into one box read
   // as one finding, and two of the three would disappear from both runs.
-  const text = finding.type === 'score' ? '' : String(finding.detail)
+  const text = MEASUREMENTS.has(finding.type) ? '' : String(finding.detail)
     .replace(/\(\d+ places\)/, '(N places)')
     .replace(/\(\d+ times\)/, '(N times)');
 
@@ -107,13 +120,37 @@ function compareRuns(previous, current, checked) {
   }
 
   const shared = new Set(previous.checked.filter((place) => checked.includes(place)));
-  const isComparable = (finding) => shared.has(`${sectionOf(finding)}|${finding.type === 'security-high' || finding.type === 'security-low' || sectionOf(finding) === 'known' ? 'site' : finding.screen}`);
+  const isComparable = (finding) => {
+    // A note is the run telling you what it did, not the site telling you
+    // something is wrong. "The first picture was taken" is not a finding that
+    // can close, and counting it as one puts a number on the line that says
+    // what was fixed.
+    if (INFORMATIONAL.has(finding.type)) {
+      return false;
+    }
+
+    const section = sectionOf(finding);
+    const where = ['security', 'known'].includes(section) ? 'site' : finding.screen;
+
+    return shared.has(`${section}|${where}`);
+  };
 
   const previousFindings = new Map(previous.findings.filter(isComparable).map((b) => [identity(b), b]));
   const currentFindings = new Map(current.filter(isComparable).map((b) => [identity(b), b]));
 
-  const notCompared = [...new Set([...previous.checked, ...checked].filter((place) => !shared.has(place))
-    .map((place) => place.split('|')[0]))];
+  const skippedCounts = new Map();
+
+  for (const place of [...new Set([...previous.checked, ...checked])]) {
+    if (shared.has(place)) {
+      continue;
+    }
+
+    const name = place.split('|')[0];
+
+    skippedCounts.set(name, (skippedCounts.get(name) || 0) + 1);
+  }
+
+  const notCompared = [...skippedCounts.entries()].map(([name, count]) => (count > 1 ? `${name} (${count} screens)` : name));
 
   return {
     file: previous.file,
