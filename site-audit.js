@@ -55,6 +55,13 @@ const EXAMPLE = {
   report: 'audit-report',
 };
 
+/**
+ * Findings that mean the run could not look, rather than that it looked and
+ * found something. A screen one of these lands on is not compared with the
+ * same screen from another run: nothing was seen there to compare.
+ */
+const COULD_NOT_CHECK = ['unavailable', 'unopened', 'accessibility-failed'];
+
 /** What each part is, when the run reaches it. */
 const RUNNERS = {
   accessibility: (t, screen, settings) => accessibilityCheck(t.page, screen, settings),
@@ -187,7 +194,7 @@ async function run() {
           // What a part did on a screen is recorded, so a later run knows
           // whether something missing today was fixed or simply never looked
           // at. A part that fell over is not a part that found nothing.
-          if (results.some((b) => b.type === 'unavailable' || b.type === 'unopened')) {
+          if (results.some((b) => COULD_NOT_CHECK.includes(b.type))) {
             unchecked.push(`${section.name}|${screen}`);
           } else {
             checked.push(`${section.name}|${screen}`);
@@ -217,7 +224,7 @@ async function run() {
 
     const results = (section.name === 'security' ? securityCheck : knownHoles)(settings);
 
-    if (results.some((b) => b.type === 'unavailable')) {
+    if (results.some((b) => COULD_NOT_CHECK.includes(b.type))) {
       unchecked.push(`${section.name}|site`);
     } else {
       checked.push(`${section.name}|site`);

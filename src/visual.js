@@ -52,6 +52,7 @@ async function compareVisual(page, address, settings) {
     return [{
       screen: address,
       type: 'visual-changed',
+      rule: 'size',
       detail: `The size of the screen changed: ${previous.width}x${previous.height} before, ${current.width}x${current.height} now.`,
     }];
   }
@@ -74,6 +75,7 @@ async function compareVisual(page, address, settings) {
   return [{
     screen: address,
     type: 'visual-changed',
+    rule: 'ratio',
     detail: `The screen is ${(ratio * 100).toFixed(1)} per cent different from the last run. Diff picture: ${path.basename(diffPath)}`,
   }];
 }
