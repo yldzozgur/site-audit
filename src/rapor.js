@@ -182,8 +182,51 @@ function nereden(bulgu) {
   return '';
 }
 
+/**
+ * Whether the project has already looked at this one and said why it is right.
+ *
+ * Every part given has to match. A line with only a value named covers that
+ * value everywhere; one that also names a box covers it in that box alone.
+ */
+function kabulEdildi(bulgu, kabul) {
+  return (kabul || []).find((madde) => {
+    for (const alan of ['tur', 'ekran', 'alan', 'deneme', 'kural']) {
+      if (madde[alan] !== undefined && madde[alan] !== bulgu[alan]) {
+        return false;
+      }
+    }
+
+    return true;
+  }) || null;
+}
+
+/** Splits what was found from what the project has already answered for. */
+function ayikla(bulgular, kabul) {
+  const kalan = [];
+  const kabuller = new Map();
+
+  for (const bulgu of bulgular) {
+    const madde = kabulEdildi(bulgu, kabul);
+
+    if (!madde) {
+      kalan.push(bulgu);
+
+      continue;
+    }
+
+    if (!kabuller.has(madde.sebep)) {
+      kabuller.set(madde.sebep, 0);
+    }
+
+    kabuller.set(madde.sebep, kabuller.get(madde.sebep) + 1);
+  }
+
+  return { kalan, kabuller };
+}
+
 /** Writes the report next to the project and says where it went. */
-function raporYaz(bulgular, ayarlar, gecenSaniye, fark = null) {
+function raporYaz(hepsi, ayarlar, gecenSaniye, fark = null) {
+  const { kalan: bulgular, kabuller } = ayikla(hepsi, ayarlar.kabul);
   const klasor = path.resolve(ayarlar.kok, ayarlar.rapor);
 
   fs.mkdirSync(klasor, { recursive: true });
@@ -205,12 +248,12 @@ function raporYaz(bulgular, ayarlar, gecenSaniye, fark = null) {
     bakilmadi: ayarlar.bakilmadi || [],
     bulgular,
   }, null, 1));
-  fs.writeFileSync(mdYol, metin(bulgular, ayarlar, gecenSaniye, fark));
+  fs.writeFileSync(mdYol, metin(bulgular, ayarlar, gecenSaniye, fark, kabuller));
 
-  return { mdYol, jsonYol };
+  return { mdYol, jsonYol, kalan: bulgular.length, kabul: hepsi.length - bulgular.length };
 }
 
-function metin(bulgular, ayarlar, gecenSaniye, fark) {
+function metin(bulgular, ayarlar, gecenSaniye, fark, kabuller) {
   const satirlar = [];
 
   satirlar.push(`# Denetim raporu`);
@@ -221,6 +264,24 @@ function metin(bulgular, ayarlar, gecenSaniye, fark) {
   satirlar.push(`Bulgu: ${bulgular.length}`);
   satirlar.push(`Bölüm: ${(ayarlar.bolumler || []).join(', ')}`);
   satirlar.push('');
+
+  if (kabuller && kabuller.size > 0) {
+    const toplam = [...kabuller.values()].reduce((a, b) => a + b, 0);
+
+    satirlar.push(`## Bakıldı ve doğru bulundu (${toplam})`);
+    satirlar.push('');
+    satirlar.push('Bunlar denetim.json içinde sebebiyle kabul edilmiş. Sebebe katılmıyorsan');
+    satirlar.push('o satırı sil, bulgu geri gelir.');
+    satirlar.push('');
+    satirlar.push('| Sebep | Kaç tane |');
+    satirlar.push('|---|---|');
+
+    for (const [sebep, kac] of [...kabuller.entries()].sort((a, b) => b[1] - a[1])) {
+      satirlar.push(`| ${sebep} | ${kac} |`);
+    }
+
+    satirlar.push('');
+  }
 
   if (fark) {
     satirlar.push(`## Geçen koşuya göre (${fark.dosya})`);

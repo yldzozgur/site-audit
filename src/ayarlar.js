@@ -43,6 +43,10 @@ const VARSAYILAN = {
   bilinenSuresi: 8,
   // Where last run's pictures are kept.
   goruntuKlasoru: 'denetim-goruntu',
+  // Findings the project has looked at and decided are right, each with the
+  // reason written down. They are not hidden: they are counted and their
+  // reasons are printed, so the next person can disagree with them.
+  kabul: [],
   // Where the report is written.
   rapor: 'denetim-raporu',
 };
@@ -106,6 +110,13 @@ function ayarlariOku(nerede) {
   if (taninmayan.length > 0) {
     throw new Error(`denetim.json içinde bilinmeyen bölüm: ${taninmayan.join(', ')}. `
       + `Bölümler: ${SIRA.map((s) => s.ad).join(', ')}`);
+  }
+
+  for (const [sira, madde] of (ayarlar.kabul || []).entries()) {
+    if (!madde || typeof madde !== 'object' || !madde.sebep) {
+      throw new Error(`"kabul" listesinin ${sira + 1}. maddesinde "sebep" yok. `
+        + 'Bir bulgu ancak sebebi yazıldığında kabul edilebilir.');
+    }
   }
 
   ayarlar.kok = path.dirname(path.resolve(yol));

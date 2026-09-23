@@ -114,6 +114,30 @@ DENETIM_SIFRE='...' denetim
 Ortamda o değişken yoksa araç çalışmaz ve bunu açıkça söyler. `denetim.json`
 dosyasını yine de projenin `.gitignore` dosyasına koymak iyi olur.
 
+## Baktık ve doğru bulduk
+
+Her bulgu bir hata değildir. Şifre kutusuna her karakter yazılabilir, on iki
+haneli bir telefon numarası geçerlidir, bazı kutulardaki sıfırı panelin kendisi
+yazar. Bunları rapordan sessizce silmek yerine sebebiyle birlikte
+`denetim.json` içine yazılır:
+
+```json
+"kabul": [
+  { "deneme": "veritabanı denemesi", "sebep": "Serbest metin kutusu tırnak kabul etmeli, kaydetme yolu zaten temizliyor." },
+  { "alan": "s_phone", "deneme": "on iki haneli sayı", "sebep": "On iki haneli telefon numarası geçerli." }
+]
+```
+
+Verilen bütün alanlar eşleşmelidir. Yalnız `deneme` yazılırsa o değer her
+kutuda kabul edilir; `alan` da yazılırsa sadece o kutuda. Eşleşme için
+`tur`, `ekran`, `alan`, `deneme` ve `kural` kullanılabilir.
+
+`sebep` zorunludur. Sebebi yazılmayan bir satır aracı hiç başlatmaz, çünkü
+sebepsiz bir kabul bir süre sonra kimsenin hatırlamadığı bir susturmadır.
+
+Kabul edilenler raporun başında sayısıyla ve sebebiyle yazılır. Sebebe
+katılmayan o satırı siler, bulgu geri gelir.
+
 ## Örnek ayar dosyası
 
 ```json

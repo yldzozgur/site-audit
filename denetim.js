@@ -238,7 +238,7 @@ async function calis() {
   ayarlar.bakilmadi = bakilmadi;
 
   const fark = onceki ? farkiSoyle(onceki, bulgular, bakildi) : null;
-  const { mdYol } = raporYaz(bulgular, ayarlar, (Date.now() - basladi) / 1000, fark);
+  const { mdYol, kalan, kabul } = raporYaz(bulgular, ayarlar, (Date.now() - basladi) / 1000, fark);
 
   console.log('');
 
@@ -250,7 +250,11 @@ async function calis() {
     console.log(`Açılmayan ekran: ${acilmayan.size}. Önce bunlar düzeltilmeli.`);
   }
 
-  console.log(`${bulgular.length} bulgu. Rapor: ${path.relative(process.cwd(), mdYol)}`);
+  if (kabul > 0) {
+    console.log(`${kabul} bulgu denetim.json içinde sebebiyle kabul edilmiş.`);
+  }
+
+  console.log(`${kalan} bulgu. Rapor: ${path.relative(process.cwd(), mdYol)}`);
 
   return 0;
 }
