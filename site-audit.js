@@ -29,7 +29,7 @@ const { findScreens } = require('./src/crawl');
 const { carelessCheck } = require('./src/careless');
 const { releaseMonkey } = require('./src/monkey');
 const { accessibilityCheck } = require('./src/accessibility');
-const { secondOpinion } = require('./src/accessibility-second');
+const { secondOpinion, closeSecond } = require('./src/accessibility-second');
 const { measureSpeed } = require('./src/speed');
 const { compareVisual } = require('./src/visual');
 const { securityCheck } = require('./src/security');
@@ -94,10 +94,20 @@ async function run() {
     return 1;
   }
 
-  const requested = args.filter((a) => ORDER.some((b) => b.name === a));
+  // A name nobody recognises used to be dropped in silence, so "site-audit acessibility"
+  // quietly ran everything, including the parts that take minutes.
+  const names = args.filter((a) => !a.startsWith('-'));
+  const unknown = names.filter((a) => !ORDER.some((b) => b.name === a));
 
-  if (requested.length > 0) {
-    settings.sections = requested;
+  if (unknown.length > 0) {
+    console.error(`Unknown section: ${unknown.join(', ')}`);
+    console.error(`Sections: ${ORDER.map((b) => b.name).join(', ')}`);
+
+    return 1;
+  }
+
+  if (names.length > 0) {
+    settings.sections = names;
   }
 
   settings.headed = args.includes('--headed');
@@ -155,7 +165,15 @@ async function run() {
 
           process.stdout.write(`   (${index + 1}/${list.length}) ${shortName}\n`);
 
-          const results = await RUNNERS[section.name](browser, screen, settings);
+          // One screen that throws used to take the run with it, and with it
+          // every finding gathered so far. A screen that fails is one finding.
+          let results = [];
+
+          try {
+            results = await RUNNERS[section.name](browser, screen, settings);
+          } catch (error) {
+            results = [{ screen, type: 'unavailable', detail: `${section.name} stopped early on this screen: ${String(error.message).slice(0, 110)}` }];
+          }
 
           // A screen that will not open makes every later finding about it a
           // guess, so it is dropped from the rest of the run and said out loud.
@@ -175,8 +193,10 @@ async function run() {
     console.error(`The walk stopped early: ${error.message}`);
     findings.push({ screen: settings.address, type: 'unavailable', detail: `The walk stopped early: ${error.message}` });
   } finally {
+    await closeSecond();
+
     if (browser) {
-      await browser.browser.close().catch(() => {});
+      await browser.close();
     }
   }
 
@@ -190,7 +210,7 @@ async function run() {
     findings.push(...results);
   }
 
-  const diff = previous ? compareRuns(previous, findings) : null;
+  const diff = previous ? compareRuns(previous, findings, settings.sections) : null;
   const { mdPath } = writeReport(findings, settings, (Date.now() - startedAt) / 1000, diff);
 
   console.log('');

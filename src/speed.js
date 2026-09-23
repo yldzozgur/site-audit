@@ -49,6 +49,15 @@ async function measureSpeed(address, settings) {
       logLevel: 'silent',
       disableStorageReset: true,
       onlyCategories: toMeasure.map(([name]) => name),
+    }, {
+      extends: 'lighthouse:default',
+      settings: {
+        // A panel the office opens on a desk is not a phone on a bad signal,
+        // and measuring it as one produces a number nobody can act on.
+        formFactor: 'desktop',
+        screenEmulation: { disabled: true },
+        throttlingMethod: 'provided',
+      },
     });
   } catch (error) {
     return [{ screen: address, type: 'unavailable', detail: `Lighthouse did not run: ${String(error.message).slice(0, 110)}` }];
@@ -84,6 +93,18 @@ async function measureSpeed(address, settings) {
   }
 
   // One number the office understands: how long until the screen stops moving.
+  // Lighthouse follows redirects without saying so. A screen that answers the
+  // login page was not measured, and its score belongs to that page.
+  const reached = result.lhr.finalDisplayedUrl || result.lhr.finalUrl || '';
+
+  if (reached && normalized(reached) !== normalized(address)) {
+    return [{
+      screen: address,
+      type: 'unavailable',
+      detail: `This screen could not be measured, the browser went to ${normalized(reached)} instead.`,
+    }];
+  }
+
   const wait = result.lhr.audits && result.lhr.audits.interactive;
 
   if (wait && typeof wait.numericValue === 'number' && wait.numericValue > 5000) {
@@ -96,6 +117,17 @@ async function measureSpeed(address, settings) {
   }
 
   return findings;
+}
+
+/** An address without the parts that change on the way. */
+function normalized(address) {
+  try {
+    const parsed = new URL(address);
+
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return address;
+  }
 }
 
 module.exports = { measureSpeed };

@@ -45,7 +45,10 @@ function identity(finding) {
   // A score drifts by a point between two runs of the same unchanged screen.
   // Counting that as one finding closed and one opened would make the
   // comparison useless, so a score is known by what it measures, not its value.
-  const text = finding.type === 'score' ? '' : finding.detail;
+  // A score drifts by a point, and a rule broken "in 9 places" becomes 10 when
+  // a row is added to a table. Numbers are what changes between two runs of an
+  // unchanged screen, so the finding is known without them.
+  const text = finding.type === 'score' ? '' : String(finding.detail).replace(/\d+/g, '#');
 
   return [finding.type, finding.screen, finding.field || '', finding.rule || '', text].join('|');
 }
@@ -67,7 +70,11 @@ function previousReport(settings) {
   try {
     const parsed = JSON.parse(fs.readFileSync(path.join(folder, files[files.length - 1]), 'utf8'));
 
-    return { file: files[files.length - 1], findings: parsed.findings || [] };
+    return {
+      file: files[files.length - 1],
+      findings: parsed.findings || [],
+      sections: parsed.sections || null,
+    };
   } catch {
     return null;
   }
@@ -79,15 +86,40 @@ function previousReport(settings) {
  * On the second round of fixing, the number of findings tells nobody anything:
  * twelve closed and two opened also reads as ten fewer. Both lists are said.
  */
-function compareRuns(previous, current) {
-  const previousFindings = new Map(previous.findings.map((b) => [identity(b), b]));
-  const currentFindings = new Map(current.map((b) => [identity(b), b]));
+function compareRuns(previous, current, sections) {
+  // Comparing a run of two parts with a run of eight would report the six that
+  // did not run as fixed. Only the parts both runs did are compared, and the
+  // rest are said to be uncompared rather than counted as anything.
+  const shared = previous.sections ? previous.sections.filter((b) => sections.includes(b)) : sections.slice();
+  const isComparable = (finding) => !previous.sections || shared.includes(sectionOf(finding));
+
+  const previousFindings = new Map(previous.findings.filter(isComparable).map((b) => [identity(b), b]));
+  const currentFindings = new Map(current.filter(isComparable).map((b) => [identity(b), b]));
 
   return {
     file: previous.file,
+    notCompared: previous.sections ? previous.sections.filter((b) => !shared.includes(b)) : [],
     closed: [...previousFindings.entries()].filter(([k]) => !currentFindings.has(k)).map(([, b]) => b),
     opened: [...currentFindings.entries()].filter(([k]) => !previousFindings.has(k)).map(([, b]) => b),
   };
+}
+
+/** Which part of the run a finding came from. */
+function sectionOf(finding) {
+  const type = finding.type || '';
+
+  if (type === 'accessibility-second') return 'accessibility2';
+  if (type.startsWith('accessibility')) return 'accessibility';
+  if (type.startsWith('score')) return 'speed';
+  if (type.startsWith('visual')) return 'visual';
+  if (type === 'no-warning') return 'careless';
+  if (type.startsWith('monkey')) return 'monkey';
+  if (type.startsWith('security')) return 'security';
+  if (type.startsWith('known')) return 'known';
+
+  // A screen that would not open, a part that could not run, a note: these
+  // belong to whichever part met them, so they are never called closed.
+  return '';
 }
 
 /** Writes the report next to the project and says where it went. */
@@ -96,11 +128,21 @@ function writeReport(findings, settings, elapsedSeconds, diff = null) {
 
   fs.mkdirSync(folder, { recursive: true });
 
-  const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+  // The report names screens and quotes what is on them, so it stays out of
+  // the project's history the same way the pictures do.
+  if (!fs.existsSync(path.join(folder, '.gitignore'))) {
+    fs.writeFileSync(path.join(folder, '.gitignore'), '*\n');
+  }
+
+  const stamp = timestamp().replace(/[: ]/g, '-');
   const mdPath = path.join(folder, `audit-${stamp}.md`);
   const jsonPath = path.join(folder, `audit-${stamp}.json`);
 
-  fs.writeFileSync(jsonPath, JSON.stringify({ address: settings.address, findings }, null, 1));
+  fs.writeFileSync(jsonPath, JSON.stringify({
+    address: settings.address,
+    sections: settings.sections,
+    findings,
+  }, null, 1));
   fs.writeFileSync(mdPath, render(findings, settings, elapsedSeconds, diff));
 
   return { mdPath, jsonPath };
@@ -112,7 +154,7 @@ function render(findings, settings, elapsedSeconds, diff) {
   lines.push(`# Audit report`);
   lines.push('');
   lines.push(`Address: ${settings.address}`);
-  lines.push(`Date: ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`);
+  lines.push(`Date: ${timestamp()}`);
   lines.push(`Duration: ${Math.round(elapsedSeconds)} seconds`);
   lines.push(`Findings: ${findings.length}`);
   lines.push(`Sections: ${(settings.sections || []).join(', ')}`);
@@ -122,6 +164,11 @@ function render(findings, settings, elapsedSeconds, diff) {
     lines.push(`## Compared with the last run (${diff.file})`);
     lines.push('');
     lines.push(`Closed: ${diff.closed.length}, new: ${diff.opened.length}.`);
+
+    if (diff.notCompared.length > 0) {
+      lines.push('');
+      lines.push(`Sections not compared because they did not run this time: ${diff.notCompared.join(', ')}.`);
+    }
     lines.push('');
 
     if (diff.opened.length > 0) {
@@ -166,6 +213,13 @@ function render(findings, settings, elapsedSeconds, diff) {
     lines.push(`## ${name} (${list.length})`);
     lines.push('');
 
+    // A long section read screen by screen is unreadable: the same broken rule
+    // appears under twenty headings and nobody counts. What a person wants
+    // first is which rule, and how much of the site it is on.
+    if (list.length > 15) {
+      lines.push(...byRule(list, settings));
+    }
+
     const screens = new Map();
 
     for (const finding of list) {
@@ -208,10 +262,57 @@ function render(findings, settings, elapsedSeconds, diff) {
 
   lines.push('---');
   lines.push('');
-  lines.push('This report was made by `site-audit`: random clicking (gremlins.js),');
-  lines.push('malicious and careless input, accessibility (axe-core) and a security scan (OWASP ZAP).');
+  lines.push('This report was made by `site-audit`: accessibility (axe-core, pa11y),');
+  lines.push('speed and scores (Lighthouse), visual difference (pixelmatch), careless and malicious');
+  lines.push('input, random clicking (gremlins.js), security (OWASP ZAP, Nuclei).');
 
   return lines.join('\n');
+}
+
+/** The same finding across the whole site, counted once per rule. */
+function byRule(list, settings) {
+  const collected = new Map();
+
+  for (const finding of list) {
+    const key = finding.rule || finding.field || finding.detail;
+
+    if (!collected.has(key)) {
+      collected.set(key, { count: 0, screens: new Set(), example: finding });
+    }
+
+    const bucket = collected.get(key);
+
+    bucket.count += 1;
+    bucket.screens.add(shortScreen(finding.screen, settings.address));
+  }
+
+  const sorted = [...collected.entries()].sort((a, b) => b[1].count - a[1].count).slice(0, 15);
+  const lines = ['| What | On how many screens | How many times |', '|---|---|---|'];
+
+  for (const [key, { count, screens, example }] of sorted) {
+    const description = example.rule ? `${key}: ${example.detail.replace(/\s*\(\d+ places\)/, '')}` : key;
+
+    lines.push(`| ${description.slice(0, 90)} | ${screens.size} | ${count} |`);
+  }
+
+  if (collected.size > 15) {
+    lines.push(`| ...and ${collected.size - 15} more kinds | | |`);
+  }
+
+  lines.push('');
+  lines.push('The breakdown by screen is below.');
+  lines.push('');
+
+  return lines;
+}
+
+/** The time here, to the second, because two runs share a minute. */
+function timestamp() {
+  const now = new Date();
+  const twoDigits = (number) => String(number).padStart(2, '0');
+
+  return `${now.getFullYear()}-${twoDigits(now.getMonth() + 1)}-${twoDigits(now.getDate())} `
+    + `${twoDigits(now.getHours())}:${twoDigits(now.getMinutes())}:${twoDigits(now.getSeconds())}`;
 }
 
 function rank(type) {

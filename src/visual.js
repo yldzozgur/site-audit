@@ -15,6 +15,7 @@
 
 'use strict';
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { PNG } = require('pngjs');
@@ -24,7 +25,7 @@ const { goTo } = require('./browser');
 async function compareVisual(page, address, settings) {
   const folder = path.resolve(settings.root, settings.visualFolder || 'audit-visual');
 
-  fs.mkdirSync(folder, { recursive: true });
+  keepPrivate(folder);
 
   if (!(await goTo(page, address))) {
     return [{ screen: address, type: 'unopened', detail: 'The screen did not open.' }];
@@ -77,7 +78,31 @@ async function compareVisual(page, address, settings) {
   }];
 }
 
-/** A file name a person can recognise, out of an address. */
+/**
+ * A folder the project will not accidentally publish.
+ *
+ * These are full page pictures of screens somebody had to sign in to see, so
+ * they carry real names, real addresses, real records. A project where
+ * somebody types `git add .` would commit them. The folder says on its own
+ * that it stays out.
+ */
+function keepPrivate(folder) {
+  fs.mkdirSync(folder, { recursive: true });
+
+  const filePath = path.join(folder, '.gitignore');
+
+  if (!fs.existsSync(filePath)) {
+    fs.writeFileSync(filePath, '*\n');
+  }
+}
+
+/**
+ * A file name a person can recognise, out of an address.
+ *
+ * Two addresses can wear down to the same readable name once the punctuation
+ * is gone, and then one screen is compared against a picture of another. The
+ * short mark of the whole address keeps them apart.
+ */
 function nameFor(address, root) {
   let text = address;
 
@@ -87,7 +112,10 @@ function nameFor(address, root) {
     text = address;
   }
 
-  return text.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'home';
+  const readable = text.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 70) || 'home';
+  const marker = crypto.createHash('sha1').update(address).digest('hex').slice(0, 8);
+
+  return `${readable}-${marker}`;
 }
 
 module.exports = { compareVisual };

@@ -14,25 +14,57 @@
 'use strict';
 
 const pa11y = require('pa11y');
+const puppeteer = require('puppeteer');
 const { chromium } = require('playwright');
+
+let browser = null;
 
 /** Runs pa11y over one screen with the session the run already has. */
 async function secondOpinion(page, address, settings) {
   let result = null;
+  let secondPage = null;
 
   try {
+    // pa11y is given a page of our own rather than told to open its own. A
+    // cookie put in a header reaches the first request and nothing after it,
+    // so the stylesheets of a site that guards them come back refused and the
+    // screen is read without its own colours and layout: findings about
+    // contrast and structure that describe a page nobody will ever see.
+    if (!browser) {
+      browser = await puppeteer.launch({
+        executablePath: chromium.executablePath(),
+        args: ['--no-sandbox'],
+      });
+    }
+
+    secondPage = await browser.newPage();
+
+    const cookies = await page.context().cookies(address).catch(() => []);
+
+    if (cookies.length > 0) {
+      await secondPage.setCookie(...cookies.map((c) => ({
+        name: c.name,
+        value: c.value,
+        domain: c.domain,
+        path: c.path,
+        secure: c.secure,
+        httpOnly: c.httpOnly,
+      })));
+    }
+
     result = await pa11y(address, {
       standard: 'WCAG2AA',
       timeout: 45000,
-      headers: { Cookie: await cookieText(page, address) },
-      chromeLaunchConfig: {
-        executablePath: chromium.executablePath(),
-        args: ['--no-sandbox'],
-      },
+      browser: browser,
+      page: secondPage,
       log: { debug() {}, error() {}, info() {} },
     });
   } catch (error) {
     return [{ screen: address, type: 'unavailable', detail: `pa11y did not run: ${String(error.message).slice(0, 110)}` }];
+  } finally {
+    if (secondPage) {
+      await secondPage.close().catch(() => {});
+    }
   }
 
   const findings = [];
@@ -63,18 +95,15 @@ async function secondOpinion(page, address, settings) {
     });
   }
 
-  if (settings.events) {
-    settings.events.length = 0;
-  }
-
   return findings;
 }
 
-/** The run's cookies, written the way a request header wants them. */
-async function cookieText(page, address) {
-  const cookies = await page.context().cookies(address).catch(() => []);
-
-  return cookies.map((c) => `${c.name}=${c.value}`).join('; ');
+/** Closes the second browser once the run has no more screens for it. */
+async function closeSecond() {
+  if (browser) {
+    await browser.close().catch(() => {});
+    browser = null;
+  }
 }
 
-module.exports = { secondOpinion };
+module.exports = { secondOpinion, closeSecond };

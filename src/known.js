@@ -13,9 +13,10 @@
 'use strict';
 
 const { spawnSync } = require('child_process');
-const { hasDocker } = require('./security');
+const { hasDocker, outsideAddress } = require('./security');
 
 const IMAGE = 'projectdiscovery/nuclei:latest';
+const TEMPLATE_VOLUME = 'audit-nuclei-templates';
 
 /** Runs the template scan over the site and reads back what matched. */
 function knownHoles(settings) {
@@ -23,13 +24,15 @@ function knownHoles(settings) {
     return [{ screen: settings.address, type: 'unavailable', detail: 'Docker is not running, the known holes scan was skipped.' }];
   }
 
-  const address = settings.address
-    .replace('localhost', 'host.docker.internal')
-    .replace('127.0.0.1', 'host.docker.internal');
+  const address = outsideAddress(settings);
 
+  // The templates are the whole tool, and the image does not carry them. They
+  // are downloaded into a volume that outlives the container, so the first run
+  // pays for them and the rest do not.
   const child = spawnSync('docker', [
     'run', '--rm',
     '--add-host', 'host.docker.internal:host-gateway',
+    '-v', `${TEMPLATE_VOLUME}:/root/nuclei-templates`,
     IMAGE,
     '-target', address,
     '-jsonl',
@@ -37,13 +40,25 @@ function knownHoles(settings) {
     '-rate-limit', '20',
     '-timeout', '10',
     '-silent',
-    '-disable-update-check',
+    // Some templates prove a hole by making the site call a server on the
+    // internet. That server then knows the address of a panel nobody outside
+    // was meant to know about, so it is turned off.
+    '-no-interactsh',
   ], { encoding: 'utf8', timeout: (settings.knownMinutes || 8) * 60000 });
 
   const text = `${child.stdout || ''}`;
+  const complaints = `${child.stderr || ''}`;
 
   if (child.error) {
     return [{ screen: settings.address, type: 'unavailable', detail: `Nuclei did not run: ${String(child.error.message).slice(0, 110)}` }];
+  }
+
+  // Nuclei says "no results found" whether it looked and found nothing or
+  // never looked at all. A run that ended badly is not a clean site.
+  if (child.status !== 0 || /\bFTL\b|no templates provided/.test(complaints)) {
+    const reason = (complaints.match(/\[FTL\][^\n]*/) || [complaints.trim().split('\n').pop() || ''])[0];
+
+    return [{ screen: settings.address, type: 'unavailable', detail: `The Nuclei scan did not finish: ${reason.replace(/\x1b\[[0-9;]*m/g, '').slice(0, 140)}` }];
   }
 
   const findings = [];

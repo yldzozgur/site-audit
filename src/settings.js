@@ -15,6 +15,11 @@ const path = require('path');
 const DEFAULTS = {
   // The address the walk starts at.
   address: '',
+  // The address the site answers to from outside, for the two scanners that
+  // look at it the way a stranger would. A site served on localhost writes
+  // localhost into its own pages, and a scanner in a container following those
+  // links reaches itself, so a project behind a tunnel gives that address here.
+  publicAddress: '',
   // How to sign in, if the screens need it.
   login: null,
   // Screens to walk. Empty means: follow the links from the start address.
@@ -102,10 +107,18 @@ function readSettings(where) {
   if (settings.login) {
     for (const field of ['username', 'password']) {
       const value = settings.login[field];
-      const found = typeof value === 'string' ? /^\$\{([A-Z0-9_]+)\}$/.exec(value) : null;
 
-      if (!found) {
+      if (typeof value !== 'string' || !value.includes('${')) {
         continue;
+      }
+
+      const found = /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(value);
+
+      // Anything else holding ${ is a mistake in the file, not a password. A
+      // typed name sent to the site as it stands would be a password in the
+      // site's own records of who failed to sign in.
+      if (!found) {
+        throw new Error(`"${field}" has to be written as ${'${NAME}'}, nothing else is allowed: ${value}`);
       }
 
       if (!process.env[found[1]]) {
