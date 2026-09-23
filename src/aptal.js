@@ -77,10 +77,15 @@ async function aptalDenemesi(page, adres, ayarlar) {
 
         const soylenen = (alan.validationMessage || '') || yeniYazi;
 
+        // What the box is holding after being typed into. A date box, a
+        // number box and a box with a length limit simply refuse what does not
+        // fit, and a box that did not take the value has nothing to warn about.
+        const tuttugu = alan.value;
+
         alan.value = oncekiDeger;
         alan.dispatchEvent(new Event('input', { bubbles: true }));
 
-        return { soylenen: soylenen.slice(0, 120), kabul: alan.value !== deger };
+        return { soylenen: soylenen.slice(0, 120), tuttu: tuttugu === deger };
       }, { ad: kutu.ad, deger });
 
       if (sonuc === null) {
@@ -91,7 +96,7 @@ async function aptalDenemesi(page, adres, ayarlar) {
       // value the box itself refuses to hold, such as a letter in a number.
       const bosSayilir = deger.trim() === '';
 
-      if (!sonuc.soylenen && !bosSayilir) {
+      if (!sonuc.soylenen && !bosSayilir && sonuc.tuttu) {
         bulgular.push({
           ekran: adres,
           tur: 'uyari-yok',
