@@ -182,6 +182,9 @@ function nereden(bulgu) {
   return '';
 }
 
+/** What a line in the accepted list may be about. */
+const ANAHTARLAR = ['tur', 'ekran', 'alan', 'deneme', 'kural'];
+
 /**
  * Whether the project has already looked at this one and said why it is right.
  *
@@ -189,15 +192,9 @@ function nereden(bulgu) {
  * value everywhere; one that also names a box covers it in that box alone.
  */
 function kabulEdildi(bulgu, kabul) {
-  return (kabul || []).find((madde) => {
-    for (const alan of ['tur', 'ekran', 'alan', 'deneme', 'kural']) {
-      if (madde[alan] !== undefined && madde[alan] !== bulgu[alan]) {
-        return false;
-      }
-    }
-
-    return true;
-  }) || null;
+  return (kabul || []).find((madde) => ANAHTARLAR.every(
+    (alan) => madde[alan] === undefined || madde[alan] === bulgu[alan],
+  )) || null;
 }
 
 /** Splits what was found from what the project has already answered for. */
@@ -225,8 +222,7 @@ function ayikla(bulgular, kabul) {
 }
 
 /** Writes the report next to the project and says where it went. */
-function raporYaz(hepsi, ayarlar, gecenSaniye, fark = null) {
-  const { kalan: bulgular, kabuller } = ayikla(hepsi, ayarlar.kabul);
+function raporYaz(bulgular, ayarlar, gecenSaniye, fark = null, kabuller = null) {
   const klasor = path.resolve(ayarlar.kok, ayarlar.rapor);
 
   fs.mkdirSync(klasor, { recursive: true });
@@ -250,7 +246,7 @@ function raporYaz(hepsi, ayarlar, gecenSaniye, fark = null) {
   }, null, 1));
   fs.writeFileSync(mdYol, metin(bulgular, ayarlar, gecenSaniye, fark, kabuller));
 
-  return { mdYol, jsonYol, kalan: bulgular.length, kabul: hepsi.length - bulgular.length };
+  return { mdYol, jsonYol };
 }
 
 function metin(bulgular, ayarlar, gecenSaniye, fark, kabuller) {
@@ -450,4 +446,4 @@ function kisaEkran(adres, kok) {
   }
 }
 
-module.exports = { raporYaz, oncekiRapor, farkiSoyle };
+module.exports = { raporYaz, oncekiRapor, farkiSoyle, ayikla, ANAHTARLAR };

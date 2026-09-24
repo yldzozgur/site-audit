@@ -135,6 +135,11 @@ kutuda kabul edilir; `alan` da yazılırsa sadece o kutuda. Eşleşme için
 `sebep` zorunludur. Sebebi yazılmayan bir satır aracı hiç başlatmaz, çünkü
 sebepsiz bir kabul bir süre sonra kimsenin hatırlamadığı bir susturmadır.
 
+Neyi kabul ettiğini söylemeyen bir satır da reddedilir. Yalnız `sebep` taşıyan
+bir satır her bulguyla eşleşir ve raporu tamamen boşaltır. Aynı sebeple
+tanınmayan bir anahtar (`ekrann` gibi) hata verir: yazım hatası, hiçbir şeyle
+kısıtlanmamış bir satır demektir.
+
 Kabul edilenler raporun başında sayısıyla ve sebebiyle yazılır. Sebebe
 katılmayan o satırı siler, bulgu geri gelir.
 

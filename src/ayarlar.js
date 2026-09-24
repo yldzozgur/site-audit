@@ -10,6 +10,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { ANAHTARLAR } = require('./rapor');
 
 /** What a project has to say, and what it may leave out. */
 const VARSAYILAN = {
@@ -112,10 +113,38 @@ function ayarlariOku(nerede) {
       + `Bölümler: ${SIRA.map((s) => s.ad).join(', ')}`);
   }
 
-  for (const [sira, madde] of (ayarlar.kabul || []).entries()) {
-    if (!madde || typeof madde !== 'object' || !madde.sebep) {
-      throw new Error(`"kabul" listesinin ${sira + 1}. maddesinde "sebep" yok. `
+  if (ayarlar.kabul === null || ayarlar.kabul === undefined) {
+    ayarlar.kabul = [];
+  }
+
+  if (!Array.isArray(ayarlar.kabul)) {
+    throw new Error('"kabul" bir liste olmalı: [ { "alan": "...", "sebep": "..." } ]');
+  }
+
+  for (const [sira, madde] of ayarlar.kabul.entries()) {
+    const nerede = `"kabul" listesinin ${sira + 1}. maddesi`;
+
+    if (!madde || typeof madde !== 'object' || Array.isArray(madde)) {
+      throw new Error(`${nerede} bir nesne olmalı: { "alan": "...", "sebep": "..." }`);
+    }
+
+    if (typeof madde.sebep !== 'string' || madde.sebep.trim() === '') {
+      throw new Error(`${nerede} için "sebep" yazılmamış. `
         + 'Bir bulgu ancak sebebi yazıldığında kabul edilebilir.');
+    }
+
+    const yabanci = Object.keys(madde).filter((ad) => ad !== 'sebep' && !ANAHTARLAR.includes(ad));
+
+    // A key nobody recognises is a typo, and a typo means the line matches on
+    // nothing at all, which quietly accepts every finding there is.
+    if (yabanci.length > 0) {
+      throw new Error(`${nerede} içinde tanınmayan anahtar: ${yabanci.join(', ')}. `
+        + `Kullanılabilecekler: ${ANAHTARLAR.join(', ')}, sebep`);
+    }
+
+    if (!ANAHTARLAR.some((ad) => madde[ad] !== undefined)) {
+      throw new Error(`${nerede} neyi kabul ettiğini söylemiyor. `
+        + `En az biri gerekli: ${ANAHTARLAR.join(', ')}`);
     }
   }
 
