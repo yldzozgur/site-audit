@@ -141,6 +141,11 @@ every box; with `field` as well, only in that box. `type`, `screen`, `field`,
 all, because an acceptance with no reason soon becomes a silence nobody
 remembers agreeing to.
 
+A line that does not say what it accepts is refused too. A line carrying only
+`reason` matches every finding and empties the report completely. For the same
+reason an unknown key (such as `screeen`) is an error: a typo means a line that
+is not limited by anything.
+
 Accepted findings are listed at the top of the report with their count and
 reason. Anybody who disagrees with a reason deletes that line and the finding
 comes back.

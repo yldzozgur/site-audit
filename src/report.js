@@ -182,6 +182,9 @@ function sectionOf(finding) {
   return '';
 }
 
+/** What a line in the accepted list may be about. */
+const KEYS = ['type', 'screen', 'field', 'attempt', 'rule'];
+
 /**
  * Whether the project has already looked at this one and said why it is right.
  *
@@ -189,15 +192,9 @@ function sectionOf(finding) {
  * value everywhere; one that also names a box covers it in that box alone.
  */
 function acceptedBy(finding, accepted) {
-  return (accepted || []).find((entry) => {
-    for (const field of ['type', 'screen', 'field', 'attempt', 'rule']) {
-      if (entry[field] !== undefined && entry[field] !== finding[field]) {
-        return false;
-      }
-    }
-
-    return true;
-  }) || null;
+  return (accepted || []).find((entry) => KEYS.every(
+    (field) => entry[field] === undefined || entry[field] === finding[field],
+  )) || null;
 }
 
 /** Splits what was found from what the project has already answered for. */
@@ -225,8 +222,7 @@ function separateAccepted(findings, accepted) {
 }
 
 /** Writes the report next to the project and says where it went. */
-function writeReport(all, settings, elapsedSeconds, diff = null) {
-  const { remaining: findings, acceptances } = separateAccepted(all, settings.accepted);
+function writeReport(findings, settings, elapsedSeconds, diff = null, acceptances = null) {
   const folder = path.resolve(settings.root, settings.report);
 
   fs.mkdirSync(folder, { recursive: true });
@@ -250,7 +246,7 @@ function writeReport(all, settings, elapsedSeconds, diff = null) {
   }, null, 1));
   fs.writeFileSync(mdPath, render(findings, settings, elapsedSeconds, diff, acceptances));
 
-  return { mdPath, jsonPath, remaining: findings.length, accepted: all.length - findings.length };
+  return { mdPath, jsonPath };
 }
 
 function render(findings, settings, elapsedSeconds, diff, acceptances) {
@@ -450,4 +446,4 @@ function shortScreen(address, root) {
   }
 }
 
-module.exports = { writeReport, previousReport, compareRuns };
+module.exports = { writeReport, previousReport, compareRuns, separateAccepted, KEYS };
