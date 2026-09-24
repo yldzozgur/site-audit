@@ -182,8 +182,47 @@ function nereden(bulgu) {
   return '';
 }
 
+/** What a line in the accepted list may be about. */
+const ANAHTARLAR = ['tur', 'ekran', 'alan', 'deneme', 'kural'];
+
+/**
+ * Whether the project has already looked at this one and said why it is right.
+ *
+ * Every part given has to match. A line with only a value named covers that
+ * value everywhere; one that also names a box covers it in that box alone.
+ */
+function kabulEdildi(bulgu, kabul) {
+  return (kabul || []).find((madde) => ANAHTARLAR.every(
+    (alan) => madde[alan] === undefined || madde[alan] === bulgu[alan],
+  )) || null;
+}
+
+/** Splits what was found from what the project has already answered for. */
+function ayikla(bulgular, kabul) {
+  const kalan = [];
+  const kabuller = new Map();
+
+  for (const bulgu of bulgular) {
+    const madde = kabulEdildi(bulgu, kabul);
+
+    if (!madde) {
+      kalan.push(bulgu);
+
+      continue;
+    }
+
+    if (!kabuller.has(madde.sebep)) {
+      kabuller.set(madde.sebep, 0);
+    }
+
+    kabuller.set(madde.sebep, kabuller.get(madde.sebep) + 1);
+  }
+
+  return { kalan, kabuller };
+}
+
 /** Writes the report next to the project and says where it went. */
-function raporYaz(bulgular, ayarlar, gecenSaniye, fark = null) {
+function raporYaz(bulgular, ayarlar, gecenSaniye, fark = null, kabuller = null) {
   const klasor = path.resolve(ayarlar.kok, ayarlar.rapor);
 
   fs.mkdirSync(klasor, { recursive: true });
@@ -205,12 +244,12 @@ function raporYaz(bulgular, ayarlar, gecenSaniye, fark = null) {
     bakilmadi: ayarlar.bakilmadi || [],
     bulgular,
   }, null, 1));
-  fs.writeFileSync(mdYol, metin(bulgular, ayarlar, gecenSaniye, fark));
+  fs.writeFileSync(mdYol, metin(bulgular, ayarlar, gecenSaniye, fark, kabuller));
 
   return { mdYol, jsonYol };
 }
 
-function metin(bulgular, ayarlar, gecenSaniye, fark) {
+function metin(bulgular, ayarlar, gecenSaniye, fark, kabuller) {
   const satirlar = [];
 
   satirlar.push(`# Denetim raporu`);
@@ -221,6 +260,24 @@ function metin(bulgular, ayarlar, gecenSaniye, fark) {
   satirlar.push(`Bulgu: ${bulgular.length}`);
   satirlar.push(`Bölüm: ${(ayarlar.bolumler || []).join(', ')}`);
   satirlar.push('');
+
+  if (kabuller && kabuller.size > 0) {
+    const toplam = [...kabuller.values()].reduce((a, b) => a + b, 0);
+
+    satirlar.push(`## Bakıldı ve doğru bulundu (${toplam})`);
+    satirlar.push('');
+    satirlar.push('Bunlar denetim.json içinde sebebiyle kabul edilmiş. Sebebe katılmıyorsan');
+    satirlar.push('o satırı sil, bulgu geri gelir.');
+    satirlar.push('');
+    satirlar.push('| Sebep | Kaç tane |');
+    satirlar.push('|---|---|');
+
+    for (const [sebep, kac] of [...kabuller.entries()].sort((a, b) => b[1] - a[1])) {
+      satirlar.push(`| ${sebep} | ${kac} |`);
+    }
+
+    satirlar.push('');
+  }
 
   if (fark) {
     satirlar.push(`## Geçen koşuya göre (${fark.dosya})`);
@@ -389,4 +446,4 @@ function kisaEkran(adres, kok) {
   }
 }
 
-module.exports = { raporYaz, oncekiRapor, farkiSoyle };
+module.exports = { raporYaz, oncekiRapor, farkiSoyle, ayikla, ANAHTARLAR };

@@ -34,7 +34,7 @@ const { hizOlcumu } = require('./src/hiz');
 const { goruntuKarsilastir } = require('./src/goruntu');
 const { kotuDenemesi } = require('./src/kotu');
 const { bilinenAciklar } = require('./src/bilinen');
-const { raporYaz, oncekiRapor, farkiSoyle } = require('./src/rapor');
+const { raporYaz, oncekiRapor, farkiSoyle, ayikla } = require('./src/rapor');
 
 const ORNEK = {
   adres: 'http://localhost:8080/panel',
@@ -49,6 +49,9 @@ const ORNEK = {
   },
   ekranlar: ['/panel/ogrenciler', '/panel/ogrenci-ekle'],
   dokunma: ['logout', 'action=delete'],
+  kabul: [
+    { alan: 'Password', sebep: 'Şifre kutusu her karakteri kabul eder, tek kural uzunluk.' },
+  ],
   bolumler: VARSAYILAN.bolumler,
   hizEnCok: 3,
   maymunSuresi: 8000,
@@ -237,8 +240,13 @@ async function calis() {
   ayarlar.bakildi = bakildi;
   ayarlar.bakilmadi = bakilmadi;
 
-  const fark = onceki ? farkiSoyle(onceki, bulgular, bakildi) : null;
-  const { mdYol } = raporYaz(bulgular, ayarlar, (Date.now() - basladi) / 1000, fark);
+  // What the project has already answered for goes before the comparison, not
+  // after it. Compared before, an accepted finding is missing from the report
+  // it is compared against and reported as new on every run for ever.
+  const { kalan, kabuller } = ayikla(bulgular, ayarlar.kabul);
+  const fark = onceki ? farkiSoyle(onceki, kalan, bakildi) : null;
+  const { mdYol } = raporYaz(kalan, ayarlar, (Date.now() - basladi) / 1000, fark, kabuller);
+  const kabul = bulgular.length - kalan.length;
 
   console.log('');
 
@@ -250,7 +258,11 @@ async function calis() {
     console.log(`Açılmayan ekran: ${acilmayan.size}. Önce bunlar düzeltilmeli.`);
   }
 
-  console.log(`${bulgular.length} bulgu. Rapor: ${path.relative(process.cwd(), mdYol)}`);
+  if (kabul > 0) {
+    console.log(`${kabul} bulgu denetim.json içinde sebebiyle kabul edilmiş.`);
+  }
+
+  console.log(`${kalan.length} bulgu. Rapor: ${path.relative(process.cwd(), mdYol)}`);
 
   return 0;
 }
