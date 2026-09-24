@@ -10,6 +10,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { KEYS } = require('./report');
 
 /** What a project has to say, and what it may leave out. */
 const DEFAULTS = {
@@ -43,6 +44,10 @@ const DEFAULTS = {
   knownMinutes: 8,
   // Where last run's pictures are kept.
   visualFolder: 'audit-visual',
+  // Findings the project has looked at and decided are right, each with the
+  // reason written down. They are not hidden: they are counted and their
+  // reasons are printed, so the next person can disagree with them.
+  accepted: [],
   // Where the report is written.
   report: 'audit-report',
 };
@@ -106,6 +111,41 @@ function readSettings(where) {
   if (unknown.length > 0) {
     throw new Error(`Unknown section in site-audit.json: ${unknown.join(', ')}. `
       + `Sections: ${ORDER.map((s) => s.name).join(', ')}`);
+  }
+
+  if (settings.accepted === null || settings.accepted === undefined) {
+    settings.accepted = [];
+  }
+
+  if (!Array.isArray(settings.accepted)) {
+    throw new Error('"accepted" has to be a list: [ { "field": "...", "reason": "..." } ]');
+  }
+
+  for (const [index, entry] of settings.accepted.entries()) {
+    const where = `"accepted" list, entry ${index + 1}`;
+
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new Error(`${where} has to be an object: { "field": "...", "reason": "..." }`);
+    }
+
+    if (typeof entry.reason !== 'string' || entry.reason.trim() === '') {
+      throw new Error(`${where} has no "reason". `
+        + 'A finding can only be accepted with its reason written down.');
+    }
+
+    const unknownKeys = Object.keys(entry).filter((name) => name !== 'reason' && !KEYS.includes(name));
+
+    // A key nobody recognises is a typo, and a typo means the line matches on
+    // nothing at all, which quietly accepts every finding there is.
+    if (unknownKeys.length > 0) {
+      throw new Error(`${where} has an unknown key: ${unknownKeys.join(', ')}. `
+        + `Allowed: ${KEYS.join(', ')}, reason`);
+    }
+
+    if (!KEYS.some((name) => entry[name] !== undefined)) {
+      throw new Error(`${where} does not say what it accepts. `
+        + `At least one is needed: ${KEYS.join(', ')}`);
+    }
   }
 
   settings.root = path.dirname(path.resolve(filePath));

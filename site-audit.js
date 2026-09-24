@@ -34,7 +34,7 @@ const { measureSpeed } = require('./src/speed');
 const { compareVisual } = require('./src/visual');
 const { securityCheck } = require('./src/security');
 const { knownHoles } = require('./src/known');
-const { writeReport, previousReport, compareRuns } = require('./src/report');
+const { writeReport, previousReport, compareRuns, separateAccepted } = require('./src/report');
 
 const EXAMPLE = {
   address: 'http://localhost:8080/panel',
@@ -49,6 +49,9 @@ const EXAMPLE = {
   },
   screens: ['/panel/students', '/panel/add-student'],
   neverOpen: ['logout', 'action=delete'],
+  accepted: [
+    { field: 'Password', reason: 'A password box takes any character, the only rule is length.' },
+  ],
   sections: DEFAULTS.sections,
   speedMax: 3,
   monkeyDuration: 8000,
@@ -237,8 +240,13 @@ async function run() {
   settings.checked = checked;
   settings.unchecked = unchecked;
 
-  const diff = previous ? compareRuns(previous, findings, checked) : null;
-  const { mdPath } = writeReport(findings, settings, (Date.now() - startedAt) / 1000, diff);
+  // What the project has already answered for goes before the comparison, not
+  // after it. Compared before, an accepted finding is missing from the report
+  // it is compared against and reported as new on every run for ever.
+  const { remaining, acceptances } = separateAccepted(findings, settings.accepted);
+  const diff = previous ? compareRuns(previous, remaining, checked) : null;
+  const { mdPath } = writeReport(remaining, settings, (Date.now() - startedAt) / 1000, diff, acceptances);
+  const accepted = findings.length - remaining.length;
 
   console.log('');
 
@@ -250,7 +258,11 @@ async function run() {
     console.log(`Screens that did not open: ${unopenedScreens.size}. Fix these first.`);
   }
 
-  console.log(`${findings.length} finding(s). Report: ${path.relative(process.cwd(), mdPath)}`);
+  if (accepted > 0) {
+    console.log(`${accepted} finding(s) accepted in site-audit.json with a reason.`);
+  }
+
+  console.log(`${remaining.length} finding(s). Report: ${path.relative(process.cwd(), mdPath)}`);
 
   return 0;
 }
