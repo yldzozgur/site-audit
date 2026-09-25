@@ -49,9 +49,23 @@ async function maymunSal(page, adres, ayarlar) {
     return tehlikeli.length;
   }, ayarlar.basma);
 
+  // A link takes the monkey to another screen and the run loses the page it
+  // was watching. Other screens get their own turn, so links stay put.
+  await page.evaluate(() => {
+    document.addEventListener('click', (olay) => {
+      const bag = olay.target.closest && olay.target.closest('a[href]');
+
+      if (bag && !bag.getAttribute('href').startsWith('#')) {
+        olay.preventDefault();
+      }
+    }, true);
+  });
+
   await page.addScriptTag({ path: GREMLINS });
 
-  await page.evaluate((sure) => new Promise((bitir) => {
+  // A form the monkey sends still reloads the page. What the server said is
+  // already in the events; the script errors of the old page are gone with it.
+  const bitti = await page.evaluate((sure) => new Promise((bitir) => {
     window.__denetimHata = [];
 
     const eskiHata = window.onerror;
@@ -75,7 +89,17 @@ async function maymunSal(page, adres, ayarlar) {
     }).unleash().then(bitir, bitir);
 
     setTimeout(bitir, sure);
-  }), ayarlar.maymunSuresi);
+  }), ayarlar.maymunSuresi).then(() => true, (hata) => {
+    if (/context was destroyed|navigat/i.test(hata.message)) {
+      return false;
+    }
+
+    throw hata;
+  });
+
+  if (!bitti) {
+    await page.waitForLoadState('load').catch(() => {});
+  }
 
   await page.waitForTimeout(1500);
 
@@ -95,12 +119,11 @@ async function maymunSal(page, adres, ayarlar) {
     bulgular.push({ ekran: adres, tur: `maymun-${olay.tur}`, ne: olay.ne });
   }
 
+  // Said on the way past rather than written into the report. It is the run
+  // telling you what it did to keep the office's records safe, and twenty four
+  // lines of it read like twenty four things wrong with the site.
   if (kapatilan > 0) {
-    bulgular.push({
-      ekran: adres,
-      tur: 'not',
-      ne: `${kapatilan} silme ya da çıkış düğmesi maymundan önce sayfadan alındı.`,
-    });
+    process.stdout.write(`      ${kapatilan} silme ya da çıkış düğmesi maymundan önce sayfadan alındı.\n`);
   }
 
   return bulgular;
