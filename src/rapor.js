@@ -257,7 +257,11 @@ function metin(bulgular, ayarlar, gecenSaniye, fark, kabuller) {
   satirlar.push(`Adres: ${ayarlar.adres}`);
   satirlar.push(`Tarih: ${saatDamgasi()}`);
   satirlar.push(`Süre: ${Math.round(gecenSaniye)} saniye`);
-  satirlar.push(`Bulgu: ${bulgular.length}`);
+  // A note is the run saying what it did, not the site saying what is wrong.
+  // Counted together they make a clean report look like a long list of faults.
+  const notlar = bulgular.filter((b) => SOYLEM.has(b.tur)).length;
+
+  satirlar.push(`Bulgu: ${bulgular.length - notlar}${notlar > 0 ? `, not: ${notlar}` : ''}`);
   satirlar.push(`Bölüm: ${(ayarlar.bolumler || []).join(', ')}`);
   satirlar.push('');
 

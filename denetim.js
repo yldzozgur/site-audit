@@ -206,7 +206,9 @@ async function calis() {
           buBolum.push(...cikan.map((b) => ({ ...b, bolum: bolum.ad })));
         }
 
-        console.log(`   ${buBolum.length} bulgu.`);
+        const buNotlar = buBolum.filter((b) => b.tur === 'not').length;
+
+        console.log(`   ${buBolum.length - buNotlar} bulgu${buNotlar > 0 ? `, ${buNotlar} not` : ''}.`);
         bulgular.push(...buBolum);
       }
     }
@@ -262,7 +264,10 @@ async function calis() {
     console.log(`${kabul} bulgu denetim.json içinde sebebiyle kabul edilmiş.`);
   }
 
-  console.log(`${kalan.length} bulgu. Rapor: ${path.relative(process.cwd(), mdYol)}`);
+  const notlar = kalan.filter((b) => b.tur === 'not').length;
+
+  console.log(`${kalan.length - notlar} bulgu${notlar > 0 ? `, ${notlar} not` : ''}. `
+    + `Rapor: ${path.relative(process.cwd(), mdYol)}`);
 
   return 0;
 }
