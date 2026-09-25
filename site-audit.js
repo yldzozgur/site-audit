@@ -206,7 +206,9 @@ async function run() {
           sectionFindings.push(...results.map((b) => ({ ...b, section: section.name })));
         }
 
-        console.log(`   ${sectionFindings.length} finding(s).`);
+        const sectionNotes = sectionFindings.filter((b) => b.type === 'note').length;
+
+        console.log(`   ${sectionFindings.length - sectionNotes} finding(s)${sectionNotes > 0 ? `, ${sectionNotes} note(s)` : ''}.`);
         findings.push(...sectionFindings);
       }
     }
@@ -262,7 +264,10 @@ async function run() {
     console.log(`${accepted} finding(s) accepted in site-audit.json with a reason.`);
   }
 
-  console.log(`${remaining.length} finding(s). Report: ${path.relative(process.cwd(), mdPath)}`);
+  const notes = remaining.filter((b) => b.type === 'note').length;
+
+  console.log(`${remaining.length - notes} finding(s)${notes > 0 ? `, ${notes} note(s)` : ''}. `
+    + `Report: ${path.relative(process.cwd(), mdPath)}`);
 
   return 0;
 }

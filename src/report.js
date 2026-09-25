@@ -257,7 +257,11 @@ function render(findings, settings, elapsedSeconds, diff, acceptances) {
   lines.push(`Address: ${settings.address}`);
   lines.push(`Date: ${timestamp()}`);
   lines.push(`Duration: ${Math.round(elapsedSeconds)} seconds`);
-  lines.push(`Findings: ${findings.length}`);
+  // A note is the run saying what it did, not the site saying what is wrong.
+  // Counted together they make a clean report look like a long list of faults.
+  const notes = findings.filter((b) => INFORMATIONAL.has(b.type)).length;
+
+  lines.push(`Findings: ${findings.length - notes}${notes > 0 ? `, notes: ${notes}` : ''}`);
   lines.push(`Sections: ${(settings.sections || []).join(', ')}`);
   lines.push('');
 
