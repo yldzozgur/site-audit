@@ -450,4 +450,4 @@ function shortScreen(address, root) {
   }
 }
 
-module.exports = { writeReport, previousReport, compareRuns, separateAccepted, KEYS };
+module.exports = { writeReport, previousReport, compareRuns, separateAccepted, KEYS, INFORMATIONAL };

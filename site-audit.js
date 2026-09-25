@@ -34,7 +34,7 @@ const { measureSpeed } = require('./src/speed');
 const { compareVisual } = require('./src/visual');
 const { securityCheck } = require('./src/security');
 const { knownHoles } = require('./src/known');
-const { writeReport, previousReport, compareRuns, separateAccepted } = require('./src/report');
+const { writeReport, previousReport, compareRuns, separateAccepted, INFORMATIONAL } = require('./src/report');
 
 const EXAMPLE = {
   address: 'http://localhost:8080/panel',
@@ -206,7 +206,7 @@ async function run() {
           sectionFindings.push(...results.map((b) => ({ ...b, section: section.name })));
         }
 
-        const sectionNotes = sectionFindings.filter((b) => b.type === 'note').length;
+        const sectionNotes = sectionFindings.filter((b) => INFORMATIONAL.has(b.type)).length;
 
         console.log(`   ${sectionFindings.length - sectionNotes} finding(s)${sectionNotes > 0 ? `, ${sectionNotes} note(s)` : ''}.`);
         findings.push(...sectionFindings);
@@ -235,7 +235,9 @@ async function run() {
       checked.push(`${section.name}|site`);
     }
 
-    console.log(`   ${results.length} finding(s).`);
+    const siteNotes = results.filter((b) => INFORMATIONAL.has(b.type)).length;
+
+    console.log(`   ${results.length - siteNotes} finding(s)${siteNotes > 0 ? `, ${siteNotes} note(s)` : ''}.`);
     findings.push(...results.map((b) => ({ ...b, section: section.name })));
   }
 
@@ -264,7 +266,7 @@ async function run() {
     console.log(`${accepted} finding(s) accepted in site-audit.json with a reason.`);
   }
 
-  const notes = remaining.filter((b) => b.type === 'note').length;
+  const notes = remaining.filter((b) => INFORMATIONAL.has(b.type)).length;
 
   console.log(`${remaining.length - notes} finding(s)${notes > 0 ? `, ${notes} note(s)` : ''}. `
     + `Report: ${path.relative(process.cwd(), mdPath)}`);

@@ -55,7 +55,13 @@ async function releaseMonkey(page, address, settings) {
     document.addEventListener('click', (event) => {
       const link = event.target.closest && event.target.closest('a[href]');
 
-      if (link && !link.getAttribute('href').startsWith('#')) {
+      const destination = link ? link.getAttribute('href') : '';
+
+      // Not a link that does its work in place: one starting with # stays on
+      // the screen, and one starting with javascript: is a button somebody
+      // wrote as a link. Stopping those would hide exactly what the monkey is
+      // here to press.
+      if (link && !destination.startsWith('#') && !/^javascript:/i.test(destination)) {
         event.preventDefault();
       }
     }, true);
@@ -97,6 +103,9 @@ async function releaseMonkey(page, address, settings) {
     throw error;
   });
 
+  // The wait below is what actually gives the new page time to arrive: asked
+  // this early, the browser is still on the old document and answers for that
+  // one. It costs nothing and it is one less thing to be surprised by.
   if (!finished) {
     await page.waitForLoadState('load').catch(() => {});
   }
