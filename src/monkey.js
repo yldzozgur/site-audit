@@ -49,9 +49,23 @@ async function releaseMonkey(page, address, settings) {
     return dangerous.length;
   }, settings.neverPress);
 
+  // A link takes the monkey to another screen and the run loses the page it
+  // was watching. Other screens get their own turn, so links stay put.
+  await page.evaluate(() => {
+    document.addEventListener('click', (event) => {
+      const link = event.target.closest && event.target.closest('a[href]');
+
+      if (link && !link.getAttribute('href').startsWith('#')) {
+        event.preventDefault();
+      }
+    }, true);
+  });
+
   await page.addScriptTag({ path: GREMLINS });
 
-  await page.evaluate((duration) => new Promise((finish) => {
+  // A form the monkey sends still reloads the page. What the server said is
+  // already in the events; the script errors of the old page are gone with it.
+  const finished = await page.evaluate((duration) => new Promise((finish) => {
     window.__auditErrors = [];
 
     const previousHandler = window.onerror;
@@ -75,7 +89,17 @@ async function releaseMonkey(page, address, settings) {
     }).unleash().then(finish, finish);
 
     setTimeout(finish, duration);
-  }), settings.monkeyDuration);
+  }), settings.monkeyDuration).then(() => true, (error) => {
+    if (/context was destroyed|navigat/i.test(error.message)) {
+      return false;
+    }
+
+    throw error;
+  });
+
+  if (!finished) {
+    await page.waitForLoadState('load').catch(() => {});
+  }
 
   await page.waitForTimeout(1500);
 
@@ -95,12 +119,11 @@ async function releaseMonkey(page, address, settings) {
     findings.push({ screen: address, type: `monkey-${event.type}`, detail: event.detail });
   }
 
+  // Said on the way past rather than written into the report. It is the run
+  // telling you what it did to keep the office's records safe, and twenty four
+  // lines of it read like twenty four things wrong with the site.
   if (removed > 0) {
-    findings.push({
-      screen: address,
-      type: 'note',
-      detail: `${removed} delete or sign out button(s) were taken off the page before the monkey.`,
-    });
+    process.stdout.write(`      ${removed} delete or sign out button(s) were taken off the page before the monkey.\n`);
   }
 
   return findings;
