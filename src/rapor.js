@@ -450,4 +450,4 @@ function kisaEkran(adres, kok) {
   }
 }
 
-module.exports = { raporYaz, oncekiRapor, farkiSoyle, ayikla, ANAHTARLAR };
+module.exports = { raporYaz, oncekiRapor, farkiSoyle, ayikla, ANAHTARLAR, SOYLEM };

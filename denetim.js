@@ -34,7 +34,7 @@ const { hizOlcumu } = require('./src/hiz');
 const { goruntuKarsilastir } = require('./src/goruntu');
 const { kotuDenemesi } = require('./src/kotu');
 const { bilinenAciklar } = require('./src/bilinen');
-const { raporYaz, oncekiRapor, farkiSoyle, ayikla } = require('./src/rapor');
+const { raporYaz, oncekiRapor, farkiSoyle, ayikla, SOYLEM } = require('./src/rapor');
 
 const ORNEK = {
   adres: 'http://localhost:8080/panel',
@@ -206,7 +206,7 @@ async function calis() {
           buBolum.push(...cikan.map((b) => ({ ...b, bolum: bolum.ad })));
         }
 
-        const buNotlar = buBolum.filter((b) => b.tur === 'not').length;
+        const buNotlar = buBolum.filter((b) => SOYLEM.has(b.tur)).length;
 
         console.log(`   ${buBolum.length - buNotlar} bulgu${buNotlar > 0 ? `, ${buNotlar} not` : ''}.`);
         bulgular.push(...buBolum);
@@ -235,7 +235,9 @@ async function calis() {
       bakildi.push(`${bolum.ad}|site`);
     }
 
-    console.log(`   ${cikan.length} bulgu.`);
+    const oNotlar = cikan.filter((b) => SOYLEM.has(b.tur)).length;
+
+    console.log(`   ${cikan.length - oNotlar} bulgu${oNotlar > 0 ? `, ${oNotlar} not` : ''}.`);
     bulgular.push(...cikan.map((b) => ({ ...b, bolum: bolum.ad })));
   }
 
@@ -264,7 +266,7 @@ async function calis() {
     console.log(`${kabul} bulgu denetim.json içinde sebebiyle kabul edilmiş.`);
   }
 
-  const notlar = kalan.filter((b) => b.tur === 'not').length;
+  const notlar = kalan.filter((b) => SOYLEM.has(b.tur)).length;
 
   console.log(`${kalan.length - notlar} bulgu${notlar > 0 ? `, ${notlar} not` : ''}. `
     + `Rapor: ${path.relative(process.cwd(), mdYol)}`);

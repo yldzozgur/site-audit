@@ -55,7 +55,13 @@ async function maymunSal(page, adres, ayarlar) {
     document.addEventListener('click', (olay) => {
       const bag = olay.target.closest && olay.target.closest('a[href]');
 
-      if (bag && !bag.getAttribute('href').startsWith('#')) {
+      const nereye = bag ? bag.getAttribute('href') : '';
+
+      // Not a link that does its work in place: one starting with # stays on
+      // the screen, and one starting with javascript: is a button somebody
+      // wrote as a link. Stopping those would hide exactly what the monkey is
+      // here to press.
+      if (bag && !nereye.startsWith('#') && !/^javascript:/i.test(nereye)) {
         olay.preventDefault();
       }
     }, true);
@@ -97,6 +103,9 @@ async function maymunSal(page, adres, ayarlar) {
     throw hata;
   });
 
+  // The wait below is what actually gives the new page time to arrive: asked
+  // this early, the browser is still on the old document and answers for that
+  // one. It costs nothing and it is one less thing to be surprised by.
   if (!bitti) {
     await page.waitForLoadState('load').catch(() => {});
   }
